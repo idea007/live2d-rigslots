@@ -1,0 +1,7 @@
+node_modules/
+dist/
+public/rig/
+public/.rig-import-*/
+.local/
+tests/results/
+.DS_Store

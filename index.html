@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="theme-color" content="#121514" />
+    <meta
+      name="description"
+      content="在 Rigslots 拼装 Live2D 角色，切换发型、五官和服装，实时调节模型参数。"
+    />
+    <title>Rigslots Studio · 角色拼装台</title>
+    <link rel="icon" type="image/svg+xml" href="./src/brand.svg" />
+    <link rel="stylesheet" href="./src/style.css" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="header-inner">
+        <a class="brand" href="./" aria-label="Rigslots 工作台首页"
+          ><img src="./src/brand.svg" alt="" width="34" height="34" /><span
+            >Rigslots<span class="brand-light"> Studio</span></span
+          ></a
+        >
+        <nav aria-label="主导航">
+          <a href="#workbench" class="nav-active" aria-current="page">拼装工作台</a>
+        </nav>
+        <button class="help-button" id="help" type="button">
+          <i data-icon="help"></i><span>操作指南</span>
+        </button>
+      </div>
+    </header>
+    <main id="workbench">
+      <section class="intro" aria-labelledby="page-title">
+        <div>
+          <h1 id="page-title">角色拼装台<span class="title-dot" aria-hidden="true"></span></h1>
+          <p>自由组合发型、五官与服装，在舞台上实时调校你的角色。</p>
+        </div>
+        <button type="button" class="shuffle" id="shuffle" disabled>
+          <i data-icon="dice"></i><span>随机试手气</span><kbd>R</kbd>
+        </button>
+      </section>
+      <div class="workbench">
+        <section class="panel stage-panel" id="stage-panel" aria-labelledby="stage-title">
+          <div class="panel-heading stage-heading">
+            <div class="heading-name">
+              <i data-icon="frame"></i>
+              <h2 id="stage-title">模型舞台</h2>
+            </div>
+            <div class="stage-tools">
+              <span class="live-status" id="live-status" role="status"><span></span>加载中</span
+              ><span class="tool-divider"></span>
+              <button
+                type="button"
+                class="icon-button"
+                id="grid"
+                aria-label="显示网格"
+                aria-pressed="true"
+                title="显示网格"
+              >
+                <i data-icon="grid"></i>
+              </button>
+              <button
+                type="button"
+                class="icon-button"
+                id="fullscreen"
+                aria-label="放大舞台"
+                title="放大舞台"
+              >
+                <i data-icon="expand"></i>
+              </button>
+            </div>
+          </div>
+          <div class="stage-surface has-grid" id="surface">
+            <div class="stage-grid" aria-hidden="true"></div>
+            <div class="stage-guides" aria-hidden="true"></div>
+            <span class="registration tl" aria-hidden="true"></span
+            ><span class="registration tr" aria-hidden="true"></span
+            ><span class="registration bl" aria-hidden="true"></span
+            ><span class="registration br" aria-hidden="true"></span>
+            <img class="poster" id="poster" alt="" hidden />
+            <canvas
+              id="stage"
+              aria-label="角色舞台。点击人物部件切换下一款，左右滑动切换相邻款式。也可以使用下方组件库。"
+              tabindex="0"
+            ></canvas>
+            <div id="hover-label" class="hover-label" hidden></div>
+            <div class="stage-message" id="stage-message" role="status">正在准备角色…</div>
+          </div>
+          <div class="stage-footer">
+            <div class="look-info">
+              <span class="look-icon"><i data-icon="user"></i></span>
+              <div><span class="look-label">当前搭配</span><strong id="look-name">—</strong></div>
+            </div>
+            <div class="view-switch" role="group" aria-label="舞台视图">
+              <button type="button" data-view="portrait" aria-pressed="true">
+                <i data-icon="portrait"></i>半身</button
+              ><button type="button" data-view="full" aria-pressed="false">
+                <i data-icon="full"></i>全身
+              </button>
+            </div>
+          </div>
+        </section>
+        <aside class="panel inspector" id="inspector" aria-labelledby="params-title">
+          <div class="panel-heading">
+            <div class="heading-name">
+              <i data-icon="sliders"></i>
+              <h2 id="params-title">模型参数</h2>
+            </div>
+            <button
+              type="button"
+              class="icon-button"
+              id="reset"
+              aria-label="重置全部参数"
+              title="重置全部参数"
+            >
+              <i data-icon="reset"></i>
+            </button>
+          </div>
+          <div class="param-tabs" role="group" aria-label="参数范围">
+            <button type="button" id="related" aria-pressed="true">常用参数</button
+            ><button type="button" id="all" aria-pressed="false">
+              全部参数 <span id="param-count"></span>
+            </button>
+          </div>
+          <div id="params" class="param-scroll" tabindex="0" aria-label="可调参数"></div>
+          <div class="inspector-foot">
+            <i data-icon="pointer"></i><span id="param-context">切换部件后显示相关参数</span>
+          </div>
+        </aside>
+      </div>
+      <section class="library" aria-labelledby="library-title">
+        <div class="library-top">
+          <div class="library-heading">
+            <i data-icon="layers"></i>
+            <h2 id="library-title">组件库</h2>
+            <span id="slot-count"></span>
+          </div>
+          <div class="library-tools">
+            <span>选择部位以浏览款式</span
+            ><button type="button" id="left" class="icon-button" aria-label="向左滚动组件库">
+              <i data-icon="left"></i></button
+            ><button type="button" id="right" class="icon-button" aria-label="向右滚动组件库">
+              <i data-icon="right"></i>
+            </button>
+          </div>
+        </div>
+        <div id="cards" class="cards" aria-label="组件部位"></div>
+      </section>
+    </main>
+    <dialog id="picker" aria-labelledby="picker-title">
+      <div class="dialog-head">
+        <div class="heading-name">
+          <i data-icon="layers"></i>
+          <h2 id="picker-title">选择部件</h2>
+        </div>
+        <button type="button" class="icon-button" data-close aria-label="关闭组件选择">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div id="options" class="options"></div>
+    </dialog>
+    <dialog id="guide" aria-labelledby="guide-title">
+      <div class="dialog-head">
+        <h2 id="guide-title">操作指南</h2>
+        <button type="button" class="icon-button" data-close aria-label="关闭指南">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <dl class="guide-list">
+        <div>
+          <dt>随机拼装 <kbd>R</kbd></dt>
+          <dd>同时抽选各部位，得到一个新的角色搭配。</dd>
+        </div>
+        <div>
+          <dt>点击或左右滑动</dt>
+          <dd>点击舞台上的部件换下一款。向左滑换下一款，向右滑换上一款。</dd>
+        </div>
+        <div>
+          <dt>指定款式</dt>
+          <dd>从组件库选择部位和款式。被刘海遮住的眉毛、细小的鼻子也可以在这里切换。</dd>
+        </div>
+        <div>
+          <dt>调整参数</dt>
+          <dd>拖动参数滑块观看变形。切换款式会保留姿态，右上角的重置按钮可恢复默认值。</dd>
+        </div>
+      </dl>
+      <div class="credits">
+        <p id="live2d-credit" hidden>
+          本演示使用了 Live2D Inc. 版权所有的部分示例数据。素材的使用遵循 Live2D
+          的条款，演示内容由作者独立制作。<a
+            href="https://www.live2d.com/en/learn/sample/model-terms/"
+            target="_blank"
+            rel="noreferrer"
+            >示例素材使用条款</a
+          >
+        </p>
+      </div>
+    </dialog>
+    <div class="sr-only" id="announcer" role="status" aria-live="polite"></div>
+    <noscript>请启用 JavaScript 以使用角色舞台。</noscript>
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
