@@ -17,10 +17,10 @@ A modular character rig for Live2D Cubism with swappable hair, eyes, and outfits
 
 ## 导入画板
 
-素材备份、生成的模型包和构建产物均已加入 Git 忽略规则。新检出的工作副本需要先导入画板。准备一份画板工程备份 ZIP 或解包后的目录，并在匹配的画板编辑器源码仓库中安装其项目依赖。解包目录应包含 `board-backup.json` 和 `assets/`。
+`.local/`、默认生成的模型包 `public/rig/` 和构建产物 `dist/` 已加入 Git 忽略规则。新检出的工作副本需要先导入画板。将画板工程备份 ZIP 或解包后的目录放在 `.local/`，并在匹配的画板编辑器源码仓库中安装其项目依赖。解包目录应包含 `board-backup.json` 和 `assets/`。
 
 ```sh
-npm run import:board -- --input ./modelboard.zip --editor /path/to/board-editor-checkout
+npm run import:board -- --input .local/modelboard.zip --editor /path/to/board-editor-checkout
 npm run dev
 ```
 
@@ -41,14 +41,14 @@ PORT=7917 npm run preview
 
 `dist/` 可部署在域名根目录或带尾斜杠的子路径。刷新画板素材后重新导入、构建即可。构建只复制当前清单引用的部件、预览和贴图，历史导入留在本机的缓存文件不会进入产物。
 
-面向公开展示时，可单独生成只含获准拆件、混搭与分发的素材包。下面的 `original` 代表画板里名为「原版」的分组，实际使用时替换成已确认授权的来源。
+面向公开展示时，可单独生成只含获准拆件、混搭与分发的素材包。下面的 `original` 代表画板里名为「原版」的分组，实际使用时替换成已确认授权的来源。详见[开源许可](#开源许可)。
 
 ```sh
-npm run import:board -- --input ./modelboard.zip --editor /path/to/board-editor-checkout --include original --out .local/release-rig
+npm run import:board -- --input .local/modelboard.zip --editor /path/to/board-editor-checkout --include original --out .local/release-rig
 npm run build -- --pack .local/release-rig
 ```
 
-`--include` 可从 `original`、`haru`、`hibiki`、`mao`、`model-7202`、`model-7601`、`avatar` 中选择多个来源，用逗号分隔。`model-7202` 提供眼睛。所选来源合计需要覆盖九个部位，头饰允许选「无头饰」。旧模型包若包含已移除的部件，重新导入原画板备份即可更新。[Live2D 示例素材条款](https://www.live2d.com/en/learn/sample/model-terms/)
+`--include` 可从 `original`、`haru`、`hibiki`、`mao`、`model-7202`、`model-7601`、`avatar` 中选择多个来源，用逗号分隔。`model-7202` 提供眼睛。所选来源合计需要覆盖九个部位，头饰允许选「无头饰」。旧模型包若包含已移除的部件，重新导入原画板备份即可更新。
 
 ## 验证
 
@@ -59,3 +59,11 @@ npm run build -- --pack .local/release-rig
 ```sh
 BOARD_EDITOR_ROOT=/path/to/board-editor-checkout RIGSLOTS_URL=http://localhost:7916 npm run test:browser
 ```
+
+## 开源许可
+
+本仓库的原创代码和文档采用 MIT 许可证。分发副本或主要部分时须附上版权声明和许可证。见 [LICENSE](LICENSE)。
+
+画板备份、角色模型、PSD、贴图及生成的图集、缩略图和预览遵循各自来源的授权。Haru、Hibiki 和 Mao 等 Live2D 示例素材的使用、修改和分发遵循 Live2D 的协议及适用的角色条款。[Live2D Cubism 示例素材使用条款](https://www.live2d.com/zh-CHS/learn/sample/model-terms/)
+
+导入器会将 `--editor` 指定的画板编辑器的网格变形代码编译进模型包的 `engine.*.js`。其中的编辑器代码及依赖遵循各自的许可证。公开发布模型包或静态站点时，请确认相关素材和运行时代码的授权覆盖实际用途，并附上所需的许可证和署名。
