@@ -57,8 +57,8 @@ export function withOption(slots, old, slotId, optionId) {
     ).id;
   return result;
 }
-export function slideDirection(dx, dy) {
-  if (Math.abs(dx) < 32 || Math.abs(dx) < 1.3 * Math.abs(dy)) return 0;
+export function slideDirection(dx, dy, threshold = 32) {
+  if (Math.abs(dx) < threshold || Math.abs(dx) < 1.3 * Math.abs(dy)) return 0;
   return dx < 0 ? 1 : -1;
 }
 export function clampParameter(parameter, input) {

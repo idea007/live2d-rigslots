@@ -24,7 +24,7 @@ let manifest,
   values = {},
   rows = new Map(),
   generation = 0;
-const cards = new Map(),
+const groups = new Map(),
   surface = $('surface'),
   canvas = $('stage'),
   message = $('stage-message');
@@ -46,39 +46,59 @@ function note(text, again) {
     message.append(b);
   }
 }
-function swatch(option, lazy = false) {
+function swatch(option) {
   const box = document.createElement('span');
   box.className = 'swatch';
   if (option.thumb) {
     const img = new Image();
     img.alt = '';
     img.decoding = 'async';
-    img.loading = lazy ? 'lazy' : 'eager';
+    img.loading = 'lazy';
     img.src = new URL(option.thumb, rigBase);
     box.append(img);
   } else box.innerHTML = svg('none');
   return box;
 }
-function buildCards() {
-  const root = $('cards');
+function buildLibrary() {
+  const root = $('component-groups');
   root.replaceChildren();
-  cards.clear();
+  groups.clear();
   for (const slot of manifest.slots) {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'component-card';
-    const info = document.createElement('span');
-    info.className = 'component-info';
-    const title = document.createElement('strong');
+    const details = document.createElement('details'),
+      summary = document.createElement('summary'),
+      title = document.createElement('strong'),
+      currentName = document.createElement('small'),
+      options = document.createElement('div'),
+      buttons = new Map();
+    details.className = 'component-group';
+    details.dataset.slot = slot.id;
+    details.open = slot.id === 'hair';
+    summary.className = 'component-summary';
     title.textContent = slot.label;
-    const sub = document.createElement('small');
-    info.append(title);
-    info.insertAdjacentHTML('beforeend', svg('right'));
-    info.append(sub);
-    button.append(document.createElement('span'), info);
-    button.addEventListener('click', () => openPicker(slot.id));
-    root.append(button);
-    cards.set(slot.id, { button, sub, optionId: null });
+    summary.append(title, currentName);
+    summary.insertAdjacentHTML('beforeend', svg('right'));
+    summary.addEventListener('click', () => {
+      if (current && !details.open) focusSlot(slot.id);
+    });
+    options.className = 'component-options';
+    for (const option of slot.options) {
+      const button = document.createElement('button'),
+        label = document.createElement('span');
+      button.type = 'button';
+      button.className = 'option';
+      button.setAttribute('aria-label', option.name);
+      button.setAttribute('aria-pressed', 'false');
+      label.textContent = option.name;
+      button.append(swatch(option), label);
+      button.addEventListener('click', () => {
+        if (current) void apply(withOption(manifest.slots, desired, slot.id, option.id), slot.id);
+      });
+      options.append(button);
+      buttons.set(option.id, button);
+    }
+    details.append(summary, options);
+    root.append(details);
+    groups.set(slot.id, { details, summary, currentName, buttons, optionId: null });
   }
   $('slot-count').textContent = manifest.slots.length + ' 个部位';
 }
@@ -92,16 +112,18 @@ function describeLook() {
   if (families.size === 1) return body.name.split(' · ')[0];
   return '自由混搭';
 }
-function paintCards() {
+function paintLibrary() {
   for (const slot of manifest.slots) {
-    const c = cards.get(slot.id),
+    const group = groups.get(slot.id),
       opt = library.options.get(current[slot.id]);
-    c.button.classList.toggle('current', selected === slot.id);
-    c.button.setAttribute('aria-label', slot.label + '，当前 ' + opt.name + '，选择款式');
-    if (c.optionId === opt.id) continue;
-    c.button.firstElementChild.replaceWith(swatch(opt));
-    c.sub.textContent = opt.name;
-    c.optionId = opt.id;
+    group.details.classList.toggle('current', selected === slot.id);
+    if (group.optionId === opt.id) continue;
+    group.buttons.get(group.optionId)?.setAttribute('aria-pressed', 'false');
+    group.buttons.get(opt.id).setAttribute('aria-pressed', 'true');
+    group.summary.setAttribute('aria-label', slot.label + '，当前 ' + opt.name);
+    group.currentName.textContent = opt.name;
+    group.currentName.title = opt.name;
+    group.optionId = opt.id;
   }
   $('look-name').textContent = describeLook();
 }
@@ -125,7 +147,7 @@ function updateParams() {
 function focusSlot(id) {
   selected = id;
   scope = 'related';
-  paintCards();
+  paintLibrary();
   updateParams();
 }
 let idleTicket = 0;
@@ -163,9 +185,10 @@ async function apply(selection, slot, initial = false) {
     library.trim(scene.textures);
     message.hidden = true;
     $('poster').hidden = true;
-    paintCards();
+    paintLibrary();
     updateParams();
     status('实时');
+    paintStageTarget();
     $('shuffle').disabled = false;
     if (!initial)
       announce(
@@ -202,9 +225,9 @@ async function boot() {
       import(new URL(manifest.engine, rigBase)),
     ]);
     library = new PackLibrary(manifest, core, engine.poseEvaluator);
-    stage = new Stage(canvas, library);
+    stage = new Stage(canvas, library, paintStageTarget);
     values = Object.fromEntries(manifest.parameters.map((p) => [p.id, p.defaultValue]));
-    buildCards();
+    buildLibrary();
     await apply(manifest.initial, null, true);
   } catch (error) {
     status('未就绪');
@@ -266,31 +289,6 @@ $('fullscreen').onclick = async () => {
   fullscreenState();
 };
 document.addEventListener('fullscreenchange', fullscreenState);
-function openPicker(id) {
-  if (!current) return;
-  focusSlot(id);
-  const slot = slotBy(id),
-    box = $('options');
-  box.replaceChildren();
-  $('picker-title').textContent = '选择' + slot.label;
-  for (const option of slot.options) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'option';
-    b.setAttribute('aria-pressed', String(current[id] === option.id));
-    b.setAttribute('aria-label', option.name);
-    b.append(swatch(option, true));
-    const text = document.createElement('span');
-    text.textContent = option.name;
-    b.append(text);
-    b.onclick = () => {
-      $('picker').close();
-      void apply(withOption(manifest.slots, desired, id, option.id), id);
-    };
-    box.append(b);
-  }
-  $('picker').showModal();
-}
 $('help').onclick = () => $('guide').showModal();
 for (const dialog of document.querySelectorAll('dialog')) {
   dialog.querySelector('[data-close]').onclick = () => dialog.close();
@@ -303,82 +301,92 @@ for (const dialog of document.querySelectorAll('dialog')) {
       dialog.close();
   });
 }
-const cardStrip = $('cards');
-function scrollButtons() {
-  const max = cardStrip.scrollWidth - cardStrip.clientWidth;
-  $('left').disabled = cardStrip.scrollLeft < 2;
-  $('right').disabled = cardStrip.scrollLeft >= max - 2;
-}
-const scrollCards = (direction) => {
-  cardStrip.scrollBy({
-    left: direction * cardStrip.clientWidth * 0.7,
-    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-  });
-};
-$('left').onclick = () => scrollCards(-1);
-$('right').onclick = () => scrollCards(1);
-cardStrip.addEventListener('scroll', scrollButtons, { passive: true });
-new ResizeObserver(scrollButtons).observe(cardStrip);
 let gesture = null,
   hoverFrame = 0,
-  pendingPointer;
-const hover = $('hover-label');
-function updateHover(e) {
-  if (!stage?.scene || gesture || e.pointerType !== 'mouse') {
-    hover.hidden = true;
+  pointer = null;
+const hover = $('hover-label'),
+  outline = $('stage-outline'),
+  clickTolerance = 10;
+function paintOutline(box, viewport) {
+  if (!box) {
+    outline.hidden = true;
     return;
   }
-  const slot = stage.hit(e.clientX, e.clientY);
-  canvas.style.cursor = slot ? 'pointer' : 'default';
+  const padding = 5,
+    inset = 3,
+    left = Math.max(inset, box.left - padding),
+    top = Math.max(inset, box.top - padding),
+    right = Math.min(viewport.width - inset, box.right + padding),
+    bottom = Math.min(viewport.height - inset, box.bottom + padding);
+  outline.hidden = right <= left || bottom <= top;
+  if (outline.hidden) return;
+  outline.classList.toggle('dragging', Boolean(gesture));
+  outline.style.left = left + 'px';
+  outline.style.top = top + 'px';
+  outline.style.width = right - left + 'px';
+  outline.style.height = bottom - top + 'px';
+}
+function paintStageTarget() {
+  const slot = gesture?.slot ?? (current && pointer && stage.hit(pointer.clientX, pointer.clientY));
+  canvas.style.cursor = gesture ? 'ew-resize' : slot ? 'pointer' : '';
+  hover.hidden = !slot || Boolean(gesture);
   if (!slot) {
-    hover.hidden = true;
+    outline.hidden = true;
     return;
   }
   const r = surface.getBoundingClientRect();
+  paintOutline(stage.slotBounds(slot, r), r);
+  if (hover.hidden) return;
   hover.textContent = slotBy(slot).label + ' · ' + library.options.get(current[slot]).name;
-  hover.hidden = false;
-  hover.style.left = Math.max(5, Math.min(r.width - hover.offsetWidth - 5, e.clientX - r.left + 14)) + 'px';
-  hover.style.top = Math.max(4, Math.min(r.height - 30, e.clientY - r.top + 14)) + 'px';
+  hover.style.left = Math.max(5, Math.min(r.width - hover.offsetWidth - 5, pointer.clientX - r.left + 14)) + 'px';
+  hover.style.top = Math.max(4, Math.min(r.height - 30, pointer.clientY - r.top + 14)) + 'px';
 }
 canvas.addEventListener('pointerdown', (e) => {
-  if (!current || !e.isPrimary || e.button !== 0) return;
+  if (!current || gesture || !e.isPrimary || e.button !== 0) return;
   const slot = stage.hit(e.clientX, e.clientY);
   if (!slot) return;
-  gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, slot };
-  hover.hidden = true;
+  gesture = { id: e.pointerId, x: e.clientX, y: e.clientY, slot, moved: false };
+  pointer = null;
   canvas.setPointerCapture(e.pointerId);
+  paintStageTarget();
 });
 canvas.addEventListener('pointermove', (e) => {
   if (gesture) {
-    canvas.style.cursor = 'ew-resize';
+    if (gesture.id !== e.pointerId) return;
+    const dx = e.clientX - gesture.x,
+      dy = e.clientY - gesture.y;
+    gesture.moved ||= Math.hypot(dx, dy) >= clickTolerance;
+    stage.setDrag(gesture.slot, slideDirection(dx, dy, clickTolerance) ? dx : 0);
     return;
   }
-  pendingPointer = e;
+  if (e.pointerType !== 'mouse') return;
+  pointer = e;
   if (!hoverFrame)
     hoverFrame = requestAnimationFrame(() => {
       hoverFrame = 0;
-      if (pendingPointer) updateHover(pendingPointer);
+      paintStageTarget();
     });
 });
-canvas.addEventListener('pointerup', (e) => {
-  if (!gesture || gesture.id !== e.pointerId) return;
-  const g = gesture;
+function finishGesture(e) {
+  if (gesture?.id !== e.pointerId) return;
+  const { x, y, slot, moved } = gesture;
   gesture = null;
-  if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-  const dx = e.clientX - g.x,
-    dy = e.clientY - g.y,
+  stage.setDrag(null, 0);
+  const released = e.type === 'pointerup';
+  pointer = released && e.pointerType === 'mouse' ? e : null;
+  paintStageTarget();
+  if (!released) return;
+  const dx = e.clientX - x,
+    dy = e.clientY - y,
     dir = slideDirection(dx, dy);
-  if (dir) cycle(g.slot, dir);
-  else if (Math.hypot(dx, dy) < 10) cycle(g.slot, 1);
-  canvas.style.cursor = 'pointer';
-});
-for (const ev of ['pointercancel', 'lostpointercapture'])
-  canvas.addEventListener(ev, (e) => {
-    if (gesture?.id === e.pointerId) gesture = null;
-  });
+  if (dir) cycle(slot, dir);
+  else if (!moved && Math.hypot(dx, dy) < clickTolerance) cycle(slot, 1);
+}
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  canvas.addEventListener(ev, finishGesture);
 canvas.addEventListener('pointerleave', () => {
-  pendingPointer = null;
-  hover.hidden = true;
+  pointer = null;
+  if (!gesture) paintStageTarget();
 });
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && panel.classList.contains('enlarged')) {

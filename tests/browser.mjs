@@ -37,8 +37,13 @@ const ready = (page) =>
   page.waitForFunction(() => document.getElementById('live-status').textContent.trim() === '实时');
 const painted = (page) =>
   page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-const hairCard = (page) => page.getByRole('button', { name: /^发型，当前/ });
-const currentHair = (page) => hairCard(page).getAttribute('aria-label');
+const componentGroup = (page, id) => page.locator('.component-group[data-slot="' + id + '"]');
+const currentHair = (page) => componentGroup(page, 'hair').locator('summary').getAttribute('aria-label');
+async function expandGroup(page, id) {
+  const group = componentGroup(page, id);
+  if ((await group.getAttribute('open')) === null) await group.locator('summary').click();
+  return group;
+}
 async function hitPoint(page) {
   await page.locator('#stage').scrollIntoViewIfNeeded();
   const r = await page.locator('#stage').boundingBox();
@@ -57,30 +62,47 @@ async function hitPoint(page) {
 }
 async function changedHair(page, before) {
   await page.waitForFunction(
-    (name) => document.querySelector('.component-card').getAttribute('aria-label') !== name,
+    (name) => document.querySelector('.component-group[data-slot="hair"] summary').getAttribute('aria-label') !== name,
     before,
   );
   await ready(page);
 }
+async function exerciseDragPreview(page, point) {
+  const outline = page.locator('#stage-outline');
+  assert.ok(await outline.isVisible(), 'hovering a part should show its rectangle');
+  const before = await currentHair(page),
+    box = await outline.boundingBox(),
+    stage = page.locator('#stage');
+  const screenshot = () => stage.screenshot({ style: '#stage-outline, #hover-label { visibility: hidden; }' });
+  await page.mouse.down();
+  const resting = await screenshot();
+  await page.mouse.move(point.x + 64, point.y, { steps: 4 });
+  await painted(page);
+  assert.ok((await outline.boundingBox()).x > box.x + 40, 'the rectangle should follow the dragged part');
+  assert.ok(!(await screenshot()).equals(resting), 'the part should move before the pointer is released');
+  await page.mouse.move(point.x, point.y, { steps: 4 });
+  await page.mouse.up();
+  await painted(page);
+  assert.equal(await currentHair(page), before, 'returning a drag to its start should keep the current part');
+  assert.ok((await screenshot()).equals(resting), 'canceling a drag should restore the canvas');
+}
 async function exerciseLoadRecovery(page) {
   const nose = manifest.slots.find((s) => s.id === 'nose');
   const options = nose.options.filter((o) => o.id !== manifest.initial.nose);
-  const card = page.getByRole('button', { name: /^鼻子，当前/ });
-  const select = async (option) => {
-    await card.click();
-    await page.locator('#picker').getByRole('button', { name: option.name, exact: true }).click();
-  };
-  const original = await card.getAttribute('aria-label');
+  const group = await expandGroup(page, 'nose'),
+    summary = group.locator('summary');
+  const select = (option) => group.getByRole('button', { name: option.name, exact: true }).click();
+  const original = await summary.getAttribute('aria-label');
   const first = options[0],
     slow = options[Math.floor(options.length / 2)],
     last = options.at(-1);
   await page.route('**/rig/' + first.chunk, (route) => route.abort(), { times: 1 });
   await select(first);
   await page.locator('#stage-message').getByRole('button', { name: '重试' }).waitFor();
-  assert.equal(await card.getAttribute('aria-label'), original, 'failed option must keep its previous look');
+  assert.equal(await summary.getAttribute('aria-label'), original, 'failed option must keep its previous look');
   await page.getByRole('button', { name: '重试' }).click();
   await ready(page);
-  assert.equal(await card.getAttribute('aria-label'), '鼻子，当前 ' + first.name + '，选择款式');
+  assert.equal(await summary.getAttribute('aria-label'), '鼻子，当前 ' + first.name);
 
   const release = Promise.withResolvers();
   const pattern = '**/rig/' + slow.chunk;
@@ -102,36 +124,64 @@ async function exerciseLoadRecovery(page) {
     release.resolve();
   }
   await page.waitForLoadState('networkidle');
-  assert.equal(await card.getAttribute('aria-label'), '鼻子，当前 ' + last.name + '，选择款式');
+  assert.equal(await summary.getAttribute('aria-label'), '鼻子，当前 ' + last.name);
 }
 try {
   const { page, ctx } = await open({ viewport: { width: 1440, height: 900 } });
-  assert.equal(await page.locator('.component-card').count(), manifest.slots.length);
-  const picker = page.locator('#picker');
+  assert.equal(await page.locator('.component-group').count(), manifest.slots.length);
+  const stagePanel = page.locator('#stage-panel'),
+    stageBounds = await stagePanel.boundingBox(),
+    libBounds = await page.locator('#library').boundingBox();
+  assert.ok(libBounds.x + libBounds.width < stageBounds.x && libBounds.y === stageBounds.y);
   for (const slot of manifest.slots) {
-    await page.getByRole('button', { name: new RegExp('^' + slot.label + '，当前') }).click();
-    assert.equal(await picker.locator('.option').count(), slot.options.length);
-    assert.equal(await picker.getByRole('button', { name: /Hiyori|Miara|Miku|初音未来/i }).count(), 0);
-    await picker.getByRole('button', { name: '关闭组件选择' }).click();
+    const group = await expandGroup(page, slot.id),
+      options = group.locator('.option');
+    assert.equal(await options.count(), slot.options.length);
+    assert.ok(await options.first().isVisible(), 'expanding should reveal the thumbnails');
+    assert.equal(await group.getByRole('button', { name: /Hiyori|Miara|Miku|初音未来/i }).count(), 0);
+    assert.notEqual(await componentGroup(page, 'hair').getAttribute('open'), null);
+    assert.deepEqual(await stagePanel.boundingBox(), stageBounds, 'expanding a group should keep the stage in place');
+    if (slot.id !== 'hair') {
+      await group.locator('summary').press('Enter');
+      assert.equal(await options.first().isVisible(), false, 'the group should also collapse with the keyboard');
+    }
   }
   const swatchesFit = await page
-    .locator('.component-card .swatch img')
+    .locator('.component-group[open] .swatch img')
     .evaluateAll((imgs) => imgs.every((img) => img.clientHeight <= img.parentElement.clientHeight + 1));
   assert.ok(swatchesFit, 'component previews should fit their cards');
   const point = await hitPoint(page),
     old = await currentHair(page);
   await page.mouse.click(point.x, point.y);
   await changedHair(page, old);
+  const next = await currentHair(page),
+    dragStart = await hitPoint(page);
+  await exerciseDragPreview(page, dragStart);
+  await page.mouse.down();
+  await page.mouse.move(dragStart.x + 64, dragStart.y, { steps: 4 });
+  await page.mouse.up();
+  await changedHair(page, next);
+  assert.equal(await currentHair(page), old, 'dragging right should select the previous part');
+  const leftStart = await hitPoint(page);
+  await page.mouse.down();
+  await page.mouse.move(leftStart.x - 64, leftStart.y, { steps: 4 });
+  await page.mouse.up();
+  await changedHair(page, old);
+  assert.equal(await currentHair(page), next, 'dragging left should select the next part');
+  await page.mouse.move(0, 0);
+  assert.equal(await page.locator('#stage-outline').isVisible(), false);
   assert.match(await page.locator('#param-context').textContent(), /发型/);
-  await page.getByRole('button', { name: /^眼睛，当前/ }).click();
+  const eyesGroup = await expandGroup(page, 'eyes');
   const eyes = manifest.slots.find((s) => s.id === 'eyes');
   const option =
     eyes.options.find((o) => o.family === 'hibiki') ||
     eyes.options.find((o) => o.id !== manifest.initial.eyes) ||
     eyes.options[0];
-  await page.locator('#picker').getByRole('button', { name: option.name, exact: true }).click();
+  const eyeOption = eyesGroup.getByRole('button', { name: option.name, exact: true });
+  await eyeOption.click();
   await ready(page);
   await painted(page);
+  assert.equal(await eyeOption.getAttribute('aria-pressed'), 'true');
   assert.match(await page.locator('#param-context').textContent(), /眼睛/);
   const eye = page.getByRole('slider', { name: '左眼开合', exact: true });
   const normal = await page.locator('#stage').screenshot();
@@ -150,10 +200,11 @@ try {
   await page.getByRole('button', { name: /^全部参数/ }).click();
   assert.equal(await page.locator('.range').count(), manifest.parameters.length);
   await exerciseLoadRecovery(page);
-  const first = await page.locator('.component-card').allTextContents();
+  const names = page.locator('.component-summary small'),
+    first = await names.allTextContents();
   await page.getByRole('button', { name: /随机试手气/ }).click();
   await ready(page);
-  assert.notDeepEqual(await page.locator('.component-card').allTextContents(), first);
+  assert.notDeepEqual(await names.allTextContents(), first);
   await page.getByRole('button', { name: '全身', exact: true }).click();
   await painted(page);
   assert.equal(
@@ -169,6 +220,9 @@ try {
     deviceScaleFactor: 1,
   });
   assert.ok(await mobile.page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth));
+  const phoneStage = await mobile.page.locator('#stage-panel').boundingBox(),
+    phoneLibrary = await mobile.page.locator('#library').boundingBox();
+  assert.ok(phoneLibrary.y >= phoneStage.y + phoneStage.height);
   const p = await hitPoint(mobile.page),
     before = await currentHair(mobile.page);
   const cdp = await mobile.ctx.newCDPSession(mobile.page);
@@ -178,9 +232,15 @@ try {
       touchPoints: [{ x: p.x + dx, y: p.y }],
     });
   }
+  assert.ok(await mobile.page.locator('#stage-outline').isVisible(), 'touch dragging should show the rectangle');
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   await changedHair(mobile.page, before);
+  assert.equal(await mobile.page.locator('#stage-outline').isVisible(), false);
   assert.match(await mobile.page.locator('#param-context').textContent(), /发型/);
+  const defaultHair = manifest.slots.find((s) => s.id === 'hair').options.find((o) => o.id === manifest.initial.hair);
+  await componentGroup(mobile.page, 'hair').getByRole('button', { name: defaultHair.name, exact: true }).tap();
+  await ready(mobile.page);
+  assert.equal(await currentHair(mobile.page), before);
   await mobile.ctx.close();
 
   const fallback = await open({ viewport: { width: 700, height: 680 } }, true);
@@ -190,11 +250,12 @@ try {
     return false;
   });
   assert.ok(hasPixels, 'Canvas 2D fallback must render the model');
+  await exerciseDragPreview(fallback.page, await hitPoint(fallback.page));
   await fallback.ctx.close();
   assert.deepEqual(errors, []);
   assert.equal(foreignRequests.size, 0);
   console.log(
-    '已验证舞台点选、移动端触摸横滑、换件调参、眨眼与重置、随机混搭、全身视图、窄屏排版及 Canvas 2D 回退。',
+    '已验证侧栏独立展开收起、缩略图换件、移动端布局、舞台点选和双向拖拽、换件调参及 Canvas 2D 回退。',
   );
 } finally {
   await browser.close();

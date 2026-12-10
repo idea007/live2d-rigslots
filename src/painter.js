@@ -115,16 +115,17 @@ class GLPainter {
     g.framebufferTexture2D(g.FRAMEBUFFER, g.COLOR_ATTACHMENT0, g.TEXTURE_2D, this.mask, 0);
     g.bindFramebuffer(g.FRAMEBUFFER, null);
   }
-  draw(scene, geometry, camera, w, h) {
+  draw(scene, geometry, camera, w, h, drag) {
     const g = this.gl;
     this.resize(w, h);
     g.viewport(0, 0, w, h);
-    g.uniform4f(this.view, camera.x, camera.y, 2 / camera.w, 2 / camera.h);
     g.uniform2f(this.size, w, h);
     g.bindFramebuffer(g.FRAMEBUFFER, null);
     g.clearColor(0, 0, 0, 0);
     g.clear(g.COLOR_BUFFER_BIT);
-    let lastMask = '';
+    let lastMask = '',
+      lastMaskOffset = 0,
+      viewOffset;
     const render = (id, clip = false, maskPass = false) => {
       const r = scene.records.get(id),
         m = this.meshes.get(id);
@@ -154,10 +155,16 @@ class GLPainter {
       g.uniform1f(this.opacity, r.opacity);
       g.drawElements(g.TRIANGLES, r.tris.length, g.UNSIGNED_SHORT, 0);
     };
-    for (const { id } of scene.draw) {
-      const masks = scene.records.get(id).masks,
+    for (const { id, slot } of scene.draw) {
+      const offset = slot === drag.slot ? drag.x : 0,
+        masks = scene.records.get(id).masks,
         key = masks.join('|');
-      if (key && key !== lastMask) {
+      if (offset !== viewOffset) {
+        g.uniform4f(this.view, camera.x - offset, camera.y, 2 / camera.w, 2 / camera.h);
+        viewOffset = offset;
+      }
+      // A dragged part and its clipping masks move together.
+      if (key && (key !== lastMask || offset !== lastMaskOffset)) {
         g.activeTexture(g.TEXTURE1);
         g.bindTexture(g.TEXTURE_2D, this.white);
         g.bindFramebuffer(g.FRAMEBUFFER, this.fbo);
@@ -165,6 +172,7 @@ class GLPainter {
         for (const mid of masks) render(mid, false, true);
         g.bindFramebuffer(g.FRAMEBUFFER, null);
         lastMask = key;
+        lastMaskOffset = offset;
       }
       render(id, !!key);
     }
@@ -177,10 +185,10 @@ class SoftwarePainter {
     this.g = g;
   }
   install() {}
-  draw(scene, geometry, camera, w, h) {
+  draw(scene, geometry, camera, w, h, drag) {
     const g = this.g,
       s = w / camera.w;
-    function paint(ctx, id) {
+    function paint(ctx, id, offset) {
       const r = scene.records.get(id);
       if (!r) return;
       const source = scene.textures.get(r.atlas).image,
@@ -189,7 +197,7 @@ class SoftwarePainter {
         const v = r.tris
           .slice(k, k + 3)
           .map((i) => ({
-            x: (xy[i * 2] - camera.x) * s,
+            x: (xy[i * 2] - camera.x + offset) * s,
             y: (xy[i * 2 + 1] - camera.y) * s,
             u: r.uv[i * 2] * source.width,
             v: r.uv[i * 2 + 1] * source.height,
@@ -219,11 +227,12 @@ class SoftwarePainter {
       }
     }
     g.clearRect(0, 0, w, h);
-    for (const { id } of scene.draw) {
-      const r = scene.records.get(id);
+    for (const { id, slot } of scene.draw) {
+      const r = scene.records.get(id),
+        offset = slot === drag.slot ? drag.x : 0;
       g.globalCompositeOperation = r.blend === 'multiply' ? 'multiply' : 'source-over';
       if (!r.masks.length) {
-        paint(g, id);
+        paint(g, id, offset);
         continue;
       }
       if (!this.layer || this.layer.width !== w || this.layer.height !== h) {
@@ -238,8 +247,8 @@ class SoftwarePainter {
         mask = this.mask.getContext('2d');
       dst.clearRect(0, 0, w, h);
       mask.clearRect(0, 0, w, h);
-      paint(dst, id);
-      for (const m of r.masks) paint(mask, m);
+      paint(dst, id, offset);
+      for (const m of r.masks) paint(mask, m, offset);
       dst.globalCompositeOperation = 'destination-in';
       dst.drawImage(this.mask, 0, 0);
       dst.globalCompositeOperation = 'source-over';

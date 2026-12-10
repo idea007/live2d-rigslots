@@ -79,9 +79,10 @@
             <img class="poster" id="poster" alt="" hidden />
             <canvas
               id="stage"
-              aria-label="角色舞台。点击人物部件切换下一款，左右滑动切换相邻款式。也可以使用下方组件库。"
+              aria-label="角色舞台。点击部件换下一款，向左拖动换下一款，向右拖动换上一款。也可以使用组件库。"
               tabindex="0"
             ></canvas>
+            <div id="stage-outline" class="stage-outline" aria-hidden="true" hidden></div>
             <div id="hover-label" class="hover-label" hidden></div>
             <div class="stage-message" id="stage-message" role="status">正在准备角色…</div>
           </div>
@@ -99,6 +100,16 @@
             </div>
           </div>
         </section>
+        <aside class="panel library" id="library" aria-labelledby="library-title">
+          <div class="panel-heading">
+            <div class="heading-name">
+              <i data-icon="layers"></i>
+              <h2 id="library-title">组件库</h2>
+            </div>
+            <span id="slot-count"></span>
+          </div>
+          <div id="component-groups" class="component-groups"></div>
+        </aside>
         <aside class="panel inspector" id="inspector" aria-labelledby="params-title">
           <div class="panel-heading">
             <div class="heading-name">
@@ -127,37 +138,7 @@
           </div>
         </aside>
       </div>
-      <section class="library" aria-labelledby="library-title">
-        <div class="library-top">
-          <div class="library-heading">
-            <i data-icon="layers"></i>
-            <h2 id="library-title">组件库</h2>
-            <span id="slot-count"></span>
-          </div>
-          <div class="library-tools">
-            <span>选择部位以浏览款式</span
-            ><button type="button" id="left" class="icon-button" aria-label="向左滚动组件库">
-              <i data-icon="left"></i></button
-            ><button type="button" id="right" class="icon-button" aria-label="向右滚动组件库">
-              <i data-icon="right"></i>
-            </button>
-          </div>
-        </div>
-        <div id="cards" class="cards" aria-label="组件部位"></div>
-      </section>
     </main>
-    <dialog id="picker" aria-labelledby="picker-title">
-      <div class="dialog-head">
-        <div class="heading-name">
-          <i data-icon="layers"></i>
-          <h2 id="picker-title">选择部件</h2>
-        </div>
-        <button type="button" class="icon-button" data-close aria-label="关闭组件选择">
-          <i data-icon="close"></i>
-        </button>
-      </div>
-      <div id="options" class="options"></div>
-    </dialog>
     <dialog id="guide" aria-labelledby="guide-title">
       <div class="dialog-head">
         <h2 id="guide-title">操作指南</h2>
@@ -171,12 +152,12 @@
           <dd>同时抽选各部位，得到一个新的角色搭配。</dd>
         </div>
         <div>
-          <dt>点击或左右滑动</dt>
-          <dd>点击舞台上的部件换下一款。向左滑换下一款，向右滑换上一款。</dd>
+          <dt>点击或左右拖动</dt>
+          <dd>悬停或按住部件时会显示边框。点击或向左拖动换下一款，向右拖动换上一款。</dd>
         </div>
         <div>
           <dt>指定款式</dt>
-          <dd>从组件库选择部位和款式。被刘海遮住的眉毛、细小的鼻子也可以在这里切换。</dd>
+          <dd>展开组件库中的部位，点击缩略图换款。被刘海遮住的眉毛和细小的鼻子也可以在这里切换。</dd>
         </div>
         <div>
           <dt>调整参数</dt>

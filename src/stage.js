@@ -49,12 +49,13 @@ function alphaAt(record, geometry, texture, x, y) {
   return 0;
 }
 export class Stage {
-  constructor(canvas, library, onReady) {
+  constructor(canvas, library, onRender) {
     this.canvas = canvas;
     this.library = library;
-    this.onReady = onReady;
+    this.onRender = onRender;
     this.painter = createPainter(canvas);
     this.geometry = new Map();
+    this.drag = { slot: null, x: 0 };
     this.view = 'portrait';
     this.frame = 0;
     this.defaults = Object.fromEntries(library.manifest.parameters.map((p) => [p.id, p.defaultValue]));
@@ -77,6 +78,11 @@ export class Stage {
   }
   setView(view) {
     this.view = view;
+    this.schedule();
+  }
+  setDrag(slot, x) {
+    if (this.drag.slot === slot && this.drag.x === x) return;
+    this.drag = { slot, x };
     this.schedule();
   }
   install(scene) {
@@ -139,17 +145,48 @@ export class Stage {
       }
       this.geometry.set(id, { xy, key, box: bounds(xy) });
     }
-    this.painter.draw(this.scene, this.geometry, this.camera, w, h);
-    this.onReady?.();
+    const drag = { slot: this.drag.slot, x: (this.drag.x * width) / rect.width };
+    this.painter.draw(this.scene, this.geometry, this.camera, w, h, drag);
+    this.onRender?.();
+  }
+  slotBounds(slot, viewport) {
+    if (!this.scene || !this.camera || this.lost) return null;
+    let left = Infinity,
+      top = Infinity,
+      right = -Infinity,
+      bottom = -Infinity;
+    for (const draw of this.scene.draw) {
+      if (draw.slot !== slot || !this.scene.records.get(draw.id).opacity) continue;
+      const box = this.geometry.get(draw.id)?.box;
+      if (!box) continue;
+      left = Math.min(left, box[0]);
+      top = Math.min(top, box[1]);
+      right = Math.max(right, box[2]);
+      bottom = Math.max(bottom, box[3]);
+    }
+    if (right <= left || bottom <= top) return null;
+    const { x, y, w, h } = this.camera,
+      scaleX = viewport.width / w,
+      scaleY = viewport.height / h,
+      offset = this.drag.slot === slot ? this.drag.x : 0;
+    return {
+      left: (left - x) * scaleX + offset,
+      top: (top - y) * scaleY,
+      right: (right - x) * scaleX + offset,
+      bottom: (bottom - y) * scaleY,
+    };
   }
   hit(clientX, clientY) {
-    if (!this.scene || !this.camera) return null;
-    const box = this.canvas.getBoundingClientRect(),
-      x = this.camera.x + ((clientX - box.left) / box.width) * this.camera.w,
+    if (!this.scene || !this.camera || this.lost) return null;
+    const box = this.canvas.getBoundingClientRect();
+    if (clientX < box.left || clientX >= box.right || clientY < box.top || clientY >= box.bottom)
+      return null;
+    const x = this.camera.x + ((clientX - box.left) / box.width) * this.camera.w,
       y = this.camera.y + ((clientY - box.top) / box.height) * this.camera.h;
     const alpha = (id) => {
-      const r = this.scene.records.get(id);
-      return r ? alphaAt(r, this.geometry.get(id), this.scene.textures.get(r.atlas), x, y) : 0;
+      const r = this.scene.records.get(id),
+        geometry = this.geometry.get(id);
+      return r && geometry ? alphaAt(r, geometry, this.scene.textures.get(r.atlas), x, y) : 0;
     };
     for (let i = this.scene.draw.length - 1; i >= 0; i--) {
       const { id, slot } = this.scene.draw[i],
