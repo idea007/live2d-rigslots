@@ -1,46 +1,12 @@
 import { createParameterPad } from './parameter-pad.js';
+import { parameterName, setText, t } from './i18n.js';
 
-const names = {
-  ParamAngleX: '水平转头',
-  ParamAngleY: '俯仰转头',
-  ParamAngleZ: '头部倾斜',
-  ParamEyeLOpen: '左眼开合',
-  ParamEyeROpen: '右眼开合',
-  ParamEyeLSmile: '左眼微笑',
-  ParamEyeRSmile: '右眼微笑',
-  ParamEyeBallX: '视线左右',
-  ParamEyeBallY: '视线上下',
-  ParamBrowLX: '左眉左右',
-  ParamBrowLY: '左眉高低',
-  ParamBrowRX: '右眉左右',
-  ParamBrowRY: '右眉高低',
-  ParamBrowLAngle: '左眉角度',
-  ParamBrowRAngle: '右眉角度',
-  ParamBrowLForm: '左眉形状',
-  ParamBrowRForm: '右眉形状',
-  ParamMouthForm: '嘴形',
-  ParamMouthForm2: '辅助嘴形',
-  ParamMouthOpenY: '嘴巴开合',
-  ParamCheek: '脸颊',
-  ParamBodyAngleX: '身体左右',
-  ParamBodyAngleY: '身体前后',
-  ParamBodyAngleZ: '身体倾斜',
-  ParamBreath: '呼吸',
-  ParamHairFront: '前发摆动',
-  ParamHairSide: '侧发摆动',
-  ParamHairBack: '后发摆动',
-  ParamRibbon: '缎带摆动',
-  ParamRibbonChange: '缎带切换',
-  ParamArmRA: '右臂旋转',
-  ParamArmLA: '左臂旋转',
-};
 function category(id) {
-  if (id.startsWith('ParamAngle')) return '头部姿态';
-  if (/^Param(Eye|Brow|Mouth|Cheek)/.test(id)) return '面部表情';
-  if (/^Param(Hair|Ribbon)/.test(id)) return '头发与配饰';
-  return '身体动作';
+  if (id.startsWith('ParamAngle')) return 'headPose';
+  if (/^Param(Eye|Brow|Mouth|Cheek)/.test(id)) return 'expression';
+  if (/^Param(Hair|Ribbon)/.test(id)) return 'hairAndAccessories';
+  return 'bodyMotion';
 }
-const nameOf = (parameter) => names[parameter.id] || parameter.name || parameter.id;
 
 function parameterPairs(parameters, combines) {
   const byId = new Map(parameters.map((parameter) => [parameter.id, parameter]));
@@ -88,11 +54,9 @@ function createSlider(parameter, onInput) {
     input = document.createElement('input');
   row.className = 'param-row';
   header.className = 'param-name';
-  name.textContent = nameOf(parameter);
   input.className = 'range';
   input.type = 'range';
   input.id = 'range-' + id;
-  input.setAttribute('aria-label', name.textContent);
   input.title = id;
   input.min = min;
   input.max = max;
@@ -117,11 +81,16 @@ function createSlider(parameter, onInput) {
   return {
     row,
     setValues,
+    localize() {
+      name.textContent = parameterName(parameter);
+      input.setAttribute('aria-label', name.textContent);
+      if (row.classList.contains('unbound')) row.title = t('unboundParameter');
+    },
     setBindings(active) {
       const bound = active.has(id);
       input.disabled = !bound || max <= min;
       row.classList.toggle('unbound', !bound);
-      row.title = bound ? '' : '当前搭配未绑定此参数';
+      row.title = bound ? '' : t('unboundParameter');
     },
   };
 }
@@ -131,26 +100,34 @@ export function renderParameters(root, parameters, combines, values, onInput) {
   const pairs = parameterPairs(parameters, combines),
     controls = [],
     entries = parameters.filter((p) => !pairs.has(p.id) || pairs.get(p.id)[0] === p);
-  const order = ['头部姿态', '面部表情', '身体动作', '头发与配饰'];
+  const order = ['headPose', 'expression', 'bodyMotion', 'hairAndAccessories'];
   for (const group of order) {
     const groupEntries = entries.filter((p) => category(p.id) === group);
     if (!groupEntries.length) continue;
     const section = document.createElement('section');
     section.className = 'param-group';
     const heading = document.createElement('h3');
-    heading.textContent = group;
+    setText(heading, group);
     section.append(heading);
     for (const p of groupEntries) {
       const pair = pairs.get(p.id);
-      const control = pair ? createParameterPad(pair, nameOf, onInput) : createSlider(p, onInput);
+      const control = pair ? createParameterPad(pair, onInput) : createSlider(p, onInput);
+      control.localize();
       control.setValues(values);
       controls.push(control);
       section.append(control.row);
     }
     root.append(section);
   }
-  if (!controls.length) root.textContent = '此模型没有参数。';
+  if (!controls.length) {
+    const empty = document.createElement('span');
+    setText(empty, 'noParameters');
+    root.append(empty);
+  }
   return {
+    localize() {
+      for (const control of controls) control.localize();
+    },
     setValues(nextValues) {
       for (const control of controls) control.setValues(nextValues);
     },

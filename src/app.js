@@ -11,6 +11,8 @@ import {
 import { Stage } from './stage.js';
 import { renderParameters } from './parameters.js';
 import { MotionPreview } from './motion.js';
+import { optionName, setText, slotName, t } from './i18n.js';
+import { initPreferences } from './preferences.js';
 
 const $ = (id) => document.getElementById(id);
 applyIcons();
@@ -33,16 +35,18 @@ const slotBy = (id) => manifest.slots.find((s) => s.id === id);
 const announce = (text) => {
   $('announcer').textContent = text;
 };
-function status(text) {
-  $('live-status').lastChild.textContent = text;
+function status(key) {
+  setText($('status-label'), key);
 }
-function note(text, again) {
-  message.replaceChildren(document.createTextNode(text));
+function note(key, again) {
+  const copy = document.createElement('span');
+  setText(copy, key);
+  message.replaceChildren(copy);
   message.hidden = false;
   if (again) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = '重试';
+    setText(b, 'retry');
     b.onclick = again;
     message.append(b);
   }
@@ -75,7 +79,6 @@ function buildLibrary() {
     details.dataset.slot = slot.id;
     details.open = slot.id === 'hair';
     summary.className = 'component-summary';
-    title.textContent = slot.label;
     summary.append(title, currentName);
     summary.insertAdjacentHTML('beforeend', svg('right'));
     summary.addEventListener('click', () => {
@@ -90,9 +93,7 @@ function buildLibrary() {
         label = document.createElement('span');
       button.type = 'button';
       button.className = 'option';
-      button.setAttribute('aria-label', option.name);
       button.setAttribute('aria-pressed', 'false');
-      label.textContent = option.name;
       button.append(swatch(option), label);
       button.addEventListener('click', () => {
         if (current) void apply(withOption(manifest.slots, desired, slot.id, option.id), slot.id);
@@ -102,9 +103,24 @@ function buildLibrary() {
     }
     details.append(summary, options);
     root.append(details);
-    groups.set(slot.id, { details, summary, currentName, buttons, optionId: null });
+    groups.set(slot.id, { details, summary, title, currentName, buttons, optionId: null });
   }
-  $('slot-count').textContent = manifest.slots.length + ' 个部位';
+  localizeLibrary();
+}
+function localizeLibrary() {
+  if (!groups.size) return;
+  for (const slot of manifest.slots) {
+    const group = groups.get(slot.id);
+    group.title.textContent = slotName(slot);
+    for (const option of slot.options) {
+      const button = group.buttons.get(option.id),
+        name = optionName(option);
+      button.setAttribute('aria-label', name);
+      button.lastElementChild.textContent = name;
+    }
+  }
+  $('slot-count').textContent = t('slotCount', { count: manifest.slots.length });
+  if (current) paintLibrary();
 }
 function describeLook() {
   const families = new Set(
@@ -113,21 +129,23 @@ function describeLook() {
       .filter((s) => s !== 'none'),
   );
   const body = library.options.get(current.body);
-  if (families.size === 1) return body.name.split(' · ')[0];
-  return '自由混搭';
+  if (families.size === 1) return optionName(body).split(' · ')[0];
+  return t('mixedLook');
 }
 function paintLibrary() {
   for (const slot of manifest.slots) {
     const group = groups.get(slot.id),
       opt = library.options.get(current[slot.id]);
     group.details.classList.toggle('current', selected === slot.id);
-    if (group.optionId === opt.id) continue;
-    group.buttons.get(group.optionId)?.setAttribute('aria-pressed', 'false');
-    group.buttons.get(opt.id).setAttribute('aria-pressed', 'true');
-    group.summary.setAttribute('aria-label', slot.label + '，当前 ' + opt.name);
-    group.currentName.textContent = opt.name;
-    group.currentName.title = opt.name;
-    group.optionId = opt.id;
+    if (group.optionId !== opt.id) {
+      group.buttons.get(group.optionId)?.setAttribute('aria-pressed', 'false');
+      group.buttons.get(opt.id).setAttribute('aria-pressed', 'true');
+      group.optionId = opt.id;
+    }
+    const name = optionName(opt);
+    group.summary.setAttribute('aria-label', t('selection', { slot: slotName(slot), option: name }));
+    group.currentName.textContent = name;
+    group.currentName.title = name;
   }
   $('look-name').textContent = describeLook();
 }
@@ -184,7 +202,7 @@ async function apply(selection, slot, initial = false) {
   const version = ++generation;
   ++idleTicket;
   desired = { ...selection };
-  status('切换中');
+  status('switching');
   try {
     const scene = await library.prepare(selection);
     if (version !== generation) return;
@@ -200,19 +218,21 @@ async function apply(selection, slot, initial = false) {
     parameterPanel.setBindings(active, scene.graph);
     motion.setActive(active);
     paintMotionButtons();
-    status('实时');
+    status('live');
     paintStageTarget();
     $('shuffle').disabled = false;
     if (!initial)
       announce(
-        slot ? slotBy(slot).label + '已切换为' + library.options.get(current[slot]).name : '已随机组装角色',
+        slot
+          ? t('changePart', { slot: slotName(slotBy(slot)), option: optionName(library.options.get(current[slot])) })
+          : t('shuffled'),
       );
     prefetch();
   } catch (error) {
     if (version !== generation) return;
     desired = current ? { ...current } : null;
-    status('载入失败');
-    note(current ? '部件载入失败，已有搭配已保留。' : '角色暂时无法载入。', () =>
+    status('loadFailed');
+    note(current ? 'partLoadFailed' : 'characterLoadFailed', () =>
       apply(selection, slot, initial),
     );
     console.error(error);
@@ -251,12 +271,12 @@ async function boot() {
     );
     motion = new MotionPreview(manifest.parameters, stage.defaults, paintPose);
     updateMotionPause();
-    $('param-count').textContent = manifest.parameters.length + ' 个参数';
+    $('param-count').textContent = t('parameterCount', { count: manifest.parameters.length });
     buildLibrary();
     await apply(manifest.initial, null, true);
   } catch (error) {
-    status('未就绪');
-    note('模型包暂时无法载入。', boot);
+    status('notReady');
+    note('packLoadFailed', boot);
     console.error(error);
   }
 }
@@ -300,7 +320,7 @@ $('reset').onclick = () => {
   motion.reset();
   parameterPanel.setValues(stage.defaults);
   paintMotionButtons();
-  announce('已重置全部模型参数');
+  announce(t('resetDone'));
 };
 $('grid').onclick = () => {
   const on = surface.classList.toggle('has-grid');
@@ -319,8 +339,9 @@ const panel = $('stage-panel');
 function fullscreenState() {
   const on = document.fullscreenElement === panel || panel.classList.contains('enlarged');
   const b = $('fullscreen');
-  b.setAttribute('aria-label', on ? '还原舞台' : '放大舞台');
-  b.title = b.getAttribute('aria-label');
+  const label = t(on ? 'restoreStage' : 'expandStage');
+  b.setAttribute('aria-label', label);
+  b.title = label;
   b.innerHTML = svg(on ? 'compress' : 'expand');
 }
 $('fullscreen').onclick = async () => {
@@ -386,7 +407,7 @@ function paintStageTarget() {
   const r = surface.getBoundingClientRect();
   paintOutline(stage.slotBounds(slot, r), r);
   if (hover.hidden) return;
-  hover.textContent = slotBy(slot).label + ' · ' + library.options.get(current[slot]).name;
+  hover.textContent = slotName(slotBy(slot)) + ' · ' + optionName(library.options.get(current[slot]));
   hover.style.left = Math.max(5, Math.min(r.width - hover.offsetWidth - 5, pointer.clientX - r.left + 14)) + 'px';
   hover.style.top = Math.max(4, Math.min(r.height - 30, pointer.clientY - r.top + 14)) + 'px';
 }
@@ -460,5 +481,13 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault();
     cycle(selected || 'hair', e.key === 'ArrowLeft' ? -1 : 1);
   }
+});
+initPreferences(() => {
+  localizeLibrary();
+  parameterPanel?.localize();
+  if (manifest) $('param-count').textContent = t('parameterCount', { count: manifest.parameters.length });
+  fullscreenState();
+  paintStageTarget();
+  announce('');
 });
 boot();

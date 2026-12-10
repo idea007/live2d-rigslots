@@ -1,4 +1,6 @@
 const paths = {
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
+  moon: '<path d="M20.7 14.2a8.7 8.7 0 0 1-10.9-10.9 8.8 8.8 0 1 0 10.9 10.9Z"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.7 9.2a2.5 2.5 0 0 1 4.9.6c0 1.8-2.6 2-2.6 4M12 17h.01"/>',
   dice: '<rect x="3" y="3" width="18" height="18" rx="4" transform="rotate(-9 12 12)"/><g fill="currentColor" stroke="none"><circle cx="8" cy="8.5" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="16" cy="15.5" r="1.4"/></g>',
   frame: '<path d="M8 3H4v4m12-4h4v4M4 17v4h4m12-4v4h-4"/><rect x="7" y="7" width="10" height="10" rx="2"/>',

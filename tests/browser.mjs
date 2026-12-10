@@ -35,8 +35,7 @@ async function open(options = {}, software = false) {
   await ready(page);
   return { page, ctx };
 }
-const ready = (page) =>
-  page.waitForFunction(() => document.getElementById('live-status').textContent.trim() === '实时');
+const ready = (page) => page.locator('#status-label[data-i18n="live"]').waitFor();
 const painted = (page) =>
   page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 async function assertStageAspectRatio(page) {
@@ -44,6 +43,49 @@ async function assertStageAspectRatio(page) {
   assert.ok(surface.width > 0 && Math.abs((surface.width * 3) / 4 - surface.height) < 0.5, 'the stage should be 4:3');
   assert.deepEqual(await page.locator('#stage').boundingBox(), surface);
   return surface;
+}
+async function exercisePreferences(page) {
+  const footer = page.getByRole('contentinfo'),
+    html = page.locator('html'),
+    angle = page.locator('#value-ParamAngleX'),
+    look = () => page.locator('.option[aria-pressed="true"]').evaluateAll((buttons) =>
+      buttons.map((button) => button.querySelector('img')?.getAttribute('src') ?? null),
+    );
+  assert.equal(await html.getAttribute('lang'), 'zh-CN');
+  assert.equal(await footer.getByRole('button', { name: '夜间' }).getAttribute('aria-pressed'), 'true');
+  const before = await look();
+  await angle.fill('9');
+  await angle.press('Enter');
+
+  await footer.getByRole('button', { name: 'English', exact: true }).click();
+  assert.equal(await html.getAttribute('lang'), 'en');
+  assert.equal(await page.locator('#status-label').textContent(), 'Live');
+  assert.ok(await page.getByRole('heading', { name: 'Character Builder' }).isVisible());
+  assert.equal(await page.getByRole('spinbutton', { name: 'Head turn' }).inputValue(), '9');
+  assert.deepEqual(await look(), before);
+  await page.getByRole('button', { name: 'Guide', exact: true }).click();
+  assert.ok(await page.getByRole('dialog', { name: 'Guide' }).getByText('Adjust parameters', { exact: true }).isVisible());
+  await page.getByRole('button', { name: 'Close guide' }).click();
+
+  const background = () => page.locator('body').evaluate((body) => getComputedStyle(body).backgroundColor);
+  const darkBackground = await background();
+  await footer.getByRole('button', { name: 'Light', exact: true }).click();
+  const lightBackground = await background();
+  assert.notEqual(lightBackground, darkBackground);
+  assert.equal(await html.getAttribute('data-theme'), 'light');
+  assert.equal(await angle.inputValue(), '9');
+  assert.deepEqual(await look(), before);
+
+  await page.reload();
+  await ready(page);
+  assert.equal(await html.getAttribute('lang'), 'en');
+  assert.equal(await footer.getByRole('button', { name: 'Light', exact: true }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await background(), lightBackground);
+  await footer.getByRole('button', { name: 'Dark', exact: true }).click();
+  await footer.getByRole('button', { name: '简体中文', exact: true }).click();
+  assert.equal(await background(), darkBackground);
+  assert.equal(await html.getAttribute('lang'), 'zh-CN');
+  assert.equal(await page.locator('#status-label').textContent(), '实时');
 }
 const componentGroup = (page, id) => page.locator('.component-group[data-slot="' + id + '"]');
 const currentHair = (page) => componentGroup(page, 'hair').locator('summary').getAttribute('aria-label');
@@ -349,6 +391,7 @@ try {
   await restore.click();
   await expand.waitFor();
   await assertStageAspectRatio(page);
+  await exercisePreferences(page);
   await ctx.close();
 
   const mobile = await open({
@@ -406,7 +449,7 @@ try {
   assert.deepEqual(errors, []);
   assert.equal(foreignRequests.size, 0);
   console.log(
-    '已验证呼吸、随机动作、换件续播、手动调参和重置。舞台、二维网格和组件库回归通过。',
+    '已验证页脚语言和外观切换、呼吸、随机动作、换件续播、手动调参和重置。舞台、二维网格和组件库回归通过。',
   );
 } finally {
   await browser.close();

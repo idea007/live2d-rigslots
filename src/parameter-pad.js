@@ -1,6 +1,5 @@
 import { clampParameter } from './model.js';
-
-const unbound = '当前搭配未绑定此参数';
+import { parameterName, t } from './i18n.js';
 
 function percent(parameter, value) {
   const span = parameter.max - parameter.min;
@@ -52,7 +51,7 @@ function drawGrid(grid, primary, secondary, keys) {
   grid.replaceChildren(marks);
 }
 
-export function createParameterPad([primary, secondary], nameOf, onInput) {
+export function createParameterPad([primary, secondary], onInput) {
   const row = document.createElement('div'),
     pad = document.createElement('div'),
     plot = document.createElement('div'),
@@ -60,10 +59,8 @@ export function createParameterPad([primary, secondary], nameOf, onInput) {
     marker = document.createElement('span');
   row.className = 'param-row param-pair';
   row.setAttribute('role', 'group');
-  row.setAttribute('aria-label', nameOf(primary) + '与' + nameOf(secondary));
   pad.className = 'param-pad';
   pad.setAttribute('aria-hidden', 'true');
-  pad.title = '横向调节' + nameOf(primary) + '，纵向调节' + nameOf(secondary);
   plot.className = 'param-plot';
   grid.className = 'param-grid';
   marker.className = 'param-marker';
@@ -74,7 +71,6 @@ export function createParameterPad([primary, secondary], nameOf, onInput) {
     const label = document.createElement('label'),
       input = document.createElement('input');
     label.className = 'param-axis-name';
-    label.textContent = nameOf(parameter);
     label.htmlFor = 'value-' + parameter.id;
     input.id = label.htmlFor;
     input.className = 'param-number';
@@ -140,12 +136,21 @@ export function createParameterPad([primary, secondary], nameOf, onInput) {
   return {
     row,
     setValues,
+    localize() {
+      for (const { parameter, label, input } of axes) {
+        label.textContent = parameterName(parameter);
+        if (label.classList.contains('unbound')) input.title = t('unboundParameter');
+      }
+      const names = { x: axes[0].label.textContent, y: axes[1].label.textContent };
+      row.setAttribute('aria-label', t('parameterPair', names));
+      pad.title = t('parameterAxes', names);
+    },
     setBindings(active, keys) {
       for (const { parameter, label, input } of axes) {
         const bound = active.has(parameter.id);
         input.disabled = !bound || parameter.max <= parameter.min;
         label.classList.toggle('unbound', !bound);
-        input.title = bound ? parameter.id : unbound;
+        input.title = bound ? parameter.id : t('unboundParameter');
       }
       pad.classList.toggle('unbound', axes.every(({ input }) => input.disabled));
       drawGrid(grid, primary, secondary, keys);

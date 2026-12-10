@@ -1,38 +1,43 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-    <meta name="theme-color" content="#121514" />
+    <meta name="theme-color" content="#101413" />
     <meta
       name="description"
       content="在 Rigslots 拼装 Live2D 角色，切换发型、五官和服装，实时调节模型参数。"
     />
     <title>Rigslots Studio · 角色拼装台</title>
+    <script>
+      try {
+        if (localStorage.getItem('rigslots.theme') === 'light') document.documentElement.dataset.theme = 'light';
+      } catch {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="./src/brand.svg" />
     <link rel="stylesheet" href="./src/style.css" />
   </head>
   <body>
     <header class="site-header">
       <div class="header-inner">
-        <a class="brand" href="./" aria-label="Rigslots 工作台首页"
+        <a class="brand" href="./" aria-label="Rigslots 工作台首页" data-i18n-label="home"
           ><img src="./src/brand.svg" alt="" width="34" height="34" /><span
             >Rigslots<span class="brand-light"> Studio</span></span
           ></a
         >
         <button class="help-button" id="help" type="button">
-          <i data-icon="help"></i><span>操作指南</span>
+          <i data-icon="help"></i><span data-i18n="help">操作指南</span>
         </button>
       </div>
     </header>
     <main id="workbench">
       <section class="intro" aria-labelledby="page-title">
         <div>
-          <h1 id="page-title">角色拼装台<span class="title-dot" aria-hidden="true"></span></h1>
-          <p>自由组合发型、五官与服装，在舞台上实时调校你的角色。</p>
+          <h1 id="page-title"><span data-i18n="builder">角色拼装台</span><span class="title-dot" aria-hidden="true"></span></h1>
+          <p data-i18n="intro">自由组合发型、五官与服装，在舞台上实时调校你的角色。</p>
         </div>
         <button type="button" class="shuffle" id="shuffle" aria-keyshortcuts="R" disabled>
-          <i data-icon="dice"></i><span>随机组装</span>
+          <i data-icon="dice"></i><span data-i18n="shuffle">随机组装</span>
         </button>
       </section>
       <div class="workbench">
@@ -40,16 +45,19 @@
           <div class="panel-heading stage-heading">
             <div class="heading-name">
               <i data-icon="frame"></i>
-              <h2 id="stage-title">模型舞台</h2>
+              <h2 id="stage-title" data-i18n="stage">模型舞台</h2>
             </div>
             <div class="stage-tools">
-              <span class="live-status" id="live-status" role="status"><span></span>加载中</span
-              ><span class="tool-divider"></span>
+              <span class="live-status" id="live-status" role="status">
+                <span class="live-dot" aria-hidden="true"></span><span id="status-label" data-i18n="loading">加载中</span>
+              </span>
+              <span class="tool-divider"></span>
               <button
                 type="button"
                 class="icon-button"
                 id="grid"
                 aria-label="显示网格"
+                data-i18n-label="grid"
                 aria-pressed="true"
                 title="显示网格"
               >
@@ -77,22 +85,24 @@
             <canvas
               id="stage"
               aria-label="角色舞台。点击部件换下一款，向左拖动换下一款，向右拖动换上一款。也可以使用组件库。"
+              data-i18n-label="stageInstructions"
               tabindex="0"
             ></canvas>
             <div id="stage-outline" class="stage-outline" aria-hidden="true" hidden></div>
             <div id="hover-label" class="hover-label" hidden></div>
-            <div class="stage-message" id="stage-message" role="status">正在准备角色…</div>
+            <div class="stage-message" id="stage-message" role="status"><span data-i18n="preparing">正在准备角色…</span></div>
           </div>
           <div class="stage-footer">
             <div class="look-info">
               <span class="look-icon"><i data-icon="user"></i></span>
-              <div><span class="look-label">当前搭配</span><strong id="look-name">—</strong></div>
+              <div><span class="look-label" data-i18n="look">当前搭配</span><strong id="look-name">—</strong></div>
             </div>
-            <div class="view-switch" role="group" aria-label="舞台视图">
+            <div class="view-switch" role="group" aria-label="舞台视图" data-i18n-label="view">
               <button type="button" data-view="portrait" aria-pressed="true">
-                <i data-icon="portrait"></i>半身</button
-              ><button type="button" data-view="full" aria-pressed="false">
-                <i data-icon="full"></i>全身
+                <i data-icon="portrait"></i><span data-i18n="halfBody">半身</span>
+              </button>
+              <button type="button" data-view="full" aria-pressed="false">
+                <i data-icon="full"></i><span data-i18n="fullBody">全身</span>
               </button>
             </div>
           </div>
@@ -101,7 +111,7 @@
           <div class="panel-heading">
             <div class="heading-name">
               <i data-icon="layers"></i>
-              <h2 id="library-title">组件库</h2>
+              <h2 id="library-title" data-i18n="library">组件库</h2>
             </div>
             <span id="slot-count"></span>
           </div>
@@ -111,15 +121,16 @@
           <div class="panel-heading">
             <div class="heading-name">
               <i data-icon="sliders"></i>
-              <h2 id="params-title">模型参数</h2>
+              <h2 id="params-title" data-i18n="parameters">模型参数</h2>
               <span id="param-count"></span>
             </div>
-            <div class="param-tools" role="group" aria-label="模型参数操作">
+            <div class="param-tools" role="group" aria-label="模型参数操作" data-i18n-label="parameterActions">
               <button
                 type="button"
                 class="icon-button motion-button"
                 id="motion-breath"
                 aria-label="呼吸"
+                data-i18n-label="breathe"
                 aria-pressed="false"
                 title="呼吸"
                 disabled
@@ -131,6 +142,7 @@
                 class="icon-button motion-button"
                 id="motion-random"
                 aria-label="随机动作"
+                data-i18n-label="randomMotion"
                 aria-pressed="false"
                 title="随机动作"
                 disabled
@@ -142,48 +154,72 @@
                 class="icon-button"
                 id="reset"
                 aria-label="重置全部参数"
+                data-i18n-label="resetParameters"
                 title="重置全部参数"
               >
                 <i data-icon="reset"></i>
               </button>
             </div>
           </div>
-          <div id="params" class="param-scroll" tabindex="0" aria-label="可调参数"></div>
+          <div id="params" class="param-scroll" tabindex="0" aria-label="可调参数" data-i18n-label="parameterList"></div>
         </aside>
       </div>
     </main>
+    <footer class="site-footer" hidden>
+      <div class="footer-inner">
+        <div class="footer-preference">
+          <span id="language-label" data-i18n="language">语言</span>
+          <div class="preference-switch" role="group" aria-labelledby="language-label">
+            <button type="button" data-language-choice="zh-CN" lang="zh-CN" aria-pressed="true">简体中文</button>
+            <button type="button" data-language-choice="en" lang="en" aria-pressed="false">English</button>
+          </div>
+        </div>
+        <div class="footer-preference">
+          <span id="appearance-label" data-i18n="appearance">外观</span>
+          <div class="preference-switch" role="group" aria-labelledby="appearance-label">
+            <button type="button" data-theme-choice="light" aria-pressed="false">
+              <i data-icon="sun"></i><span data-i18n="light">日间</span>
+            </button>
+            <button type="button" data-theme-choice="dark" aria-pressed="true">
+              <i data-icon="moon"></i><span data-i18n="dark">夜间</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </footer>
     <dialog id="guide" aria-labelledby="guide-title">
       <div class="dialog-head">
-        <h2 id="guide-title">操作指南</h2>
-        <button type="button" class="icon-button" data-close aria-label="关闭指南">
+        <h2 id="guide-title" data-i18n="help">操作指南</h2>
+        <button type="button" class="icon-button" data-close aria-label="关闭指南" data-i18n-label="closeHelp">
           <i data-icon="close"></i>
         </button>
       </div>
       <dl class="guide-list">
         <div>
-          <dt>随机组装 <kbd>R</kbd></dt>
-          <dd>同时抽选各部位，得到一个新的角色搭配。</dd>
+          <dt><span data-i18n="shuffle">随机组装</span> <kbd>R</kbd></dt>
+          <dd data-i18n="shuffleGuide">同时抽选各部位，得到一个新的角色搭配。</dd>
         </div>
         <div>
-          <dt>点击或左右拖动</dt>
-          <dd>悬停或按住部件时会显示边框。点击或向左拖动换下一款，向右拖动换上一款。</dd>
+          <dt data-i18n="dragTitle">点击或左右拖动</dt>
+          <dd data-i18n="dragGuide">悬停或按住部件时会显示边框。点击或向左拖动换下一款，向右拖动换上一款。</dd>
         </div>
         <div>
-          <dt>指定款式</dt>
-          <dd>展开组件库中的部位，点击缩略图换款。被刘海遮住的眉毛和细小的鼻子也可以在这里切换。</dd>
+          <dt data-i18n="partTitle">指定款式</dt>
+          <dd data-i18n="partGuide">展开组件库中的部位，点击缩略图换款。被刘海遮住的眉毛和细小的鼻子也可以在这里切换。</dd>
         </div>
         <div>
-          <dt>调整参数</dt>
-          <dd>拖动滑块或二维网格调整姿态，也可以输入数值。「呼吸」和「随机动作」可同时开启，重置会停止预览并恢复默认值。</dd>
+          <dt data-i18n="adjustTitle">调整参数</dt>
+          <dd data-i18n="adjustGuide">拖动滑块或二维网格调整姿态，也可以输入数值。「呼吸」和「随机动作」可同时开启，重置会停止预览并恢复默认值。</dd>
         </div>
       </dl>
       <div class="credits">
         <p id="live2d-credit" hidden>
-          本演示使用了 Live2D Inc. 版权所有的部分示例数据。素材的使用遵循 Live2D
-          的条款，演示内容由作者独立制作。<a
+          <span data-i18n="credit">本演示使用了 Live2D Inc. 版权所有的部分示例数据。素材的使用遵循 Live2D 的条款，演示内容由作者独立制作。</span>
+          <a
             href="https://www.live2d.com/en/learn/sample/model-terms/"
             target="_blank"
             rel="noreferrer"
+            data-i18n="sampleTerms"
             >示例素材使用条款</a
           >
         </p>
