@@ -20,9 +20,6 @@
             >Rigslots<span class="brand-light"> Studio</span></span
           ></a
         >
-        <nav aria-label="主导航">
-          <a href="#workbench" class="nav-active" aria-current="page">拼装工作台</a>
-        </nav>
         <button class="help-button" id="help" type="button">
           <i data-icon="help"></i><span>操作指南</span>
         </button>
@@ -34,8 +31,8 @@
           <h1 id="page-title">角色拼装台<span class="title-dot" aria-hidden="true"></span></h1>
           <p>自由组合发型、五官与服装，在舞台上实时调校你的角色。</p>
         </div>
-        <button type="button" class="shuffle" id="shuffle" disabled>
-          <i data-icon="dice"></i><span>随机试手气</span><kbd>R</kbd>
+        <button type="button" class="shuffle" id="shuffle" aria-keyshortcuts="R" disabled>
+          <i data-icon="dice"></i><span>随机组装</span>
         </button>
       </section>
       <div class="workbench">
@@ -115,27 +112,43 @@
             <div class="heading-name">
               <i data-icon="sliders"></i>
               <h2 id="params-title">模型参数</h2>
+              <span id="param-count"></span>
             </div>
-            <button
-              type="button"
-              class="icon-button"
-              id="reset"
-              aria-label="重置全部参数"
-              title="重置全部参数"
-            >
-              <i data-icon="reset"></i>
-            </button>
-          </div>
-          <div class="param-tabs" role="group" aria-label="参数范围">
-            <button type="button" id="related" aria-pressed="true">常用参数</button
-            ><button type="button" id="all" aria-pressed="false">
-              全部参数 <span id="param-count"></span>
-            </button>
+            <div class="param-tools" role="group" aria-label="模型参数操作">
+              <button
+                type="button"
+                class="icon-button motion-button"
+                id="motion-breath"
+                aria-label="呼吸"
+                aria-pressed="false"
+                title="呼吸"
+                disabled
+              >
+                <i data-icon="breath"></i>
+              </button>
+              <button
+                type="button"
+                class="icon-button motion-button"
+                id="motion-random"
+                aria-label="随机动作"
+                aria-pressed="false"
+                title="随机动作"
+                disabled
+              >
+                <i data-icon="motion"></i>
+              </button>
+              <button
+                type="button"
+                class="icon-button"
+                id="reset"
+                aria-label="重置全部参数"
+                title="重置全部参数"
+              >
+                <i data-icon="reset"></i>
+              </button>
+            </div>
           </div>
           <div id="params" class="param-scroll" tabindex="0" aria-label="可调参数"></div>
-          <div class="inspector-foot">
-            <i data-icon="pointer"></i><span id="param-context">切换部件后显示相关参数</span>
-          </div>
         </aside>
       </div>
     </main>
@@ -148,7 +161,7 @@
       </div>
       <dl class="guide-list">
         <div>
-          <dt>随机拼装 <kbd>R</kbd></dt>
+          <dt>随机组装 <kbd>R</kbd></dt>
           <dd>同时抽选各部位，得到一个新的角色搭配。</dd>
         </div>
         <div>
@@ -161,7 +174,7 @@
         </div>
         <div>
           <dt>调整参数</dt>
-          <dd>拖动参数滑块观看变形。切换款式会保留姿态，右上角的重置按钮可恢复默认值。</dd>
+          <dd>拖动滑块或二维网格调整姿态，也可以输入数值。「呼吸」和「随机动作」可同时开启，重置会停止预览并恢复默认值。</dd>
         </div>
       </dl>
       <div class="credits">

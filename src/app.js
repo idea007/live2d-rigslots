@@ -6,28 +6,29 @@ import {
   nextOption,
   withOption,
   pickLook,
-  clampParameter,
   slideDirection,
 } from './model.js';
 import { Stage } from './stage.js';
-import { renderParameters, setRange } from './parameters.js';
+import { renderParameters } from './parameters.js';
+import { MotionPreview } from './motion.js';
 
 const $ = (id) => document.getElementById(id);
 applyIcons();
 let manifest,
   library,
   stage,
+  parameterPanel,
+  motion,
   current,
   desired,
   selected = null,
-  scope = 'related',
-  values = {},
-  rows = new Map(),
   generation = 0;
 const groups = new Map(),
   surface = $('surface'),
   canvas = $('stage'),
+  params = $('params'),
   message = $('stage-message');
+const motionButtons = { breath: $('motion-breath'), random: $('motion-random') };
 const slotBy = (id) => manifest.slots.find((s) => s.id === id);
 const announce = (text) => {
   $('announcer').textContent = text;
@@ -78,7 +79,10 @@ function buildLibrary() {
     summary.append(title, currentName);
     summary.insertAdjacentHTML('beforeend', svg('right'));
     summary.addEventListener('click', () => {
-      if (current && !details.open) focusSlot(slot.id);
+      if (current && !details.open) {
+        selected = slot.id;
+        paintLibrary();
+      }
     });
     options.className = 'component-options';
     for (const option of slot.options) {
@@ -127,28 +131,35 @@ function paintLibrary() {
   }
   $('look-name').textContent = describeLook();
 }
-function updateParams() {
-  if (!current || !library) return;
-  const opt = selected ? library.options.get(current[selected]) : null;
-  const active = new Set(Object.values(current).flatMap((id) => library.options.get(id).params));
-  $('related').textContent = selected ? '部件相关' : '常用参数';
-  $('related').setAttribute('aria-pressed', String(scope === 'related'));
-  $('all').setAttribute('aria-pressed', String(scope === 'all'));
-  $('param-count').textContent = manifest.parameters.length;
-  $('param-context').textContent = selected
-    ? '正在调节' + slotBy(selected).label + ' · ' + opt.name
-    : '切换部件后显示相关参数';
-  rows = renderParameters($('params'), manifest.parameters, values, selected, opt, scope, active, (p, v) => {
-    values[p.id] = clampParameter(p, v);
-    stage.setValues(values);
-  });
-  $('params').scrollTop = 0;
+function paintPose(values) {
+  const changes = {};
+  for (const [id, value] of Object.entries(values)) {
+    if (stage.values[id] !== value) changes[id] = value;
+  }
+  if (!Object.keys(changes).length) return;
+  stage.setValues(values);
+  parameterPanel.setValues(changes);
 }
-function focusSlot(id) {
-  selected = id;
-  scope = 'related';
-  paintLibrary();
-  updateParams();
+function paintMotionButtons() {
+  for (const [mode, button] of Object.entries(motionButtons)) {
+    button.disabled = !motion.isAvailable(mode);
+    button.setAttribute('aria-pressed', String(motion.isEnabled(mode)));
+  }
+}
+let parameterPointer = null,
+  manualHold = 0;
+function updateMotionPause() {
+  const field = document.activeElement,
+    editingNumber = params.contains(field) && field.matches('.param-number');
+  motion?.setPaused(document.hidden || parameterPointer !== null || manualHold !== 0 || editingNumber);
+}
+function holdMotion() {
+  clearTimeout(manualHold);
+  manualHold = setTimeout(() => {
+    manualHold = 0;
+    updateMotionPause();
+  }, 240);
+  updateMotionPause();
 }
 let idleTicket = 0;
 function prefetch() {
@@ -181,18 +192,20 @@ async function apply(selection, slot, initial = false) {
     current = { ...selection };
     desired = { ...current };
     selected = slot;
-    scope = 'related';
     library.trim(scene.textures);
     message.hidden = true;
     $('poster').hidden = true;
     paintLibrary();
-    updateParams();
+    const active = new Set(Object.values(current).flatMap((id) => library.options.get(id).params));
+    parameterPanel.setBindings(active, scene.graph);
+    motion.setActive(active);
+    paintMotionButtons();
     status('实时');
     paintStageTarget();
     $('shuffle').disabled = false;
     if (!initial)
       announce(
-        slot ? slotBy(slot).label + '已切换为' + library.options.get(current[slot]).name : '已随机拼装角色',
+        slot ? slotBy(slot).label + '已切换为' + library.options.get(current[slot]).name : '已随机组装角色',
       );
     prefetch();
   } catch (error) {
@@ -226,7 +239,19 @@ async function boot() {
     ]);
     library = new PackLibrary(manifest, core, engine.poseEvaluator);
     stage = new Stage(canvas, library, paintStageTarget);
-    values = Object.fromEntries(manifest.parameters.map((p) => [p.id, p.defaultValue]));
+    parameterPanel = renderParameters(
+      params,
+      manifest.parameters,
+      core.model.boardsByFrameId[core.frame]?.parameterCombines ?? [],
+      stage.defaults,
+      (changes) => {
+        holdMotion();
+        motion.setManual(changes);
+      },
+    );
+    motion = new MotionPreview(manifest.parameters, stage.defaults, paintPose);
+    updateMotionPause();
+    $('param-count').textContent = manifest.parameters.length + ' 个参数';
     buildLibrary();
     await apply(manifest.initial, null, true);
   } catch (error) {
@@ -238,19 +263,43 @@ async function boot() {
 $('shuffle').addEventListener('click', () => {
   if (desired) void apply(pickLook(manifest.slots, desired), null);
 });
-$('all').onclick = () => {
-  scope = 'all';
-  updateParams();
-};
-$('related').onclick = () => {
-  scope = 'related';
-  updateParams();
-};
+for (const [mode, button] of Object.entries(motionButtons)) {
+  button.onclick = () => {
+    motion.toggle(mode);
+    paintMotionButtons();
+  };
+}
+params.addEventListener('pointerdown', (event) => {
+  if (parameterPointer !== null || !event.isPrimary || event.button !== 0) return;
+  if (!event.target.closest('input:enabled, .param-pad:not(.unbound)')) return;
+  parameterPointer = event.pointerId;
+  updateMotionPause();
+}, true);
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+  document.addEventListener(type, (event) => {
+    if (parameterPointer !== event.pointerId) return;
+    parameterPointer = null;
+    holdMotion();
+  });
+}
+window.addEventListener('blur', () => {
+  if (parameterPointer === null) return;
+  parameterPointer = null;
+  updateMotionPause();
+});
+params.addEventListener('focusin', updateMotionPause);
+params.addEventListener('focusout', () => queueMicrotask(updateMotionPause));
+params.addEventListener('keydown', (event) => {
+  if (!event.target.matches('.range:enabled')) return;
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(event.key))
+    holdMotion();
+});
+document.addEventListener('visibilitychange', updateMotionPause);
 $('reset').onclick = () => {
-  if (!stage) return;
-  values = { ...stage.defaults };
-  stage.setValues(values);
-  for (const [id, row] of rows) setRange(row, values[id]);
+  if (!motion) return;
+  motion.reset();
+  parameterPanel.setValues(stage.defaults);
+  paintMotionButtons();
   announce('已重置全部模型参数');
 };
 $('grid').onclick = () => {

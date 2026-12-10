@@ -1,28 +1,13 @@
-// Draw a default pose at import time for the instant stage poster and part picker.
-export function boundsOf(layers) {
-  let left = Infinity,
-    top = Infinity,
-    right = -Infinity,
-    bottom = -Infinity;
-  for (const layer of layers)
-    for (let i = 0; i < layer.neutral.length; i += 2) {
-      const x = layer.neutral[i],
-        y = layer.neutral[i + 1];
-      left = Math.min(left, x);
-      top = Math.min(top, y);
-      right = Math.max(right, x);
-      bottom = Math.max(bottom, y);
-    }
-  return [left, top, right, bottom];
-}
+import { boundsOf } from '../src/framing.js';
 
+// Draw a default pose at import time for the instant stage poster and part picker.
 export function rasterPreview(layers, all, tex, width, height, rect) {
   const output = Buffer.alloc(width * height * 4);
   const [left, top, right, bottom] = rect,
     scale = Math.min(width / (right - left), height / (bottom - top));
   const tx = (width - (right - left) * scale) / 2 - left * scale,
     ty = (height - (bottom - top) * scale) / 2 - top * scale;
-  const maskIds = new Set(layers.flatMap((p) => p.masks));
+  const maskIds = new Set(layers.flatMap((p) => [...p.masks, ...(p.eraseMasks || [])]));
   const masks = new Map();
   function raster(layer) {
     const source = tex.get(layer.asset),
@@ -74,6 +59,7 @@ export function rasterPreview(layers, all, tex, width, height, rect) {
   for (const id of maskIds) if (all.has(id)) masks.set(id, raster(all.get(id)));
   for (const layer of layers) {
     const src = masks.get(layer.id) || raster(layer);
+    const erase = (layer.eraseMasks || []).map((id) => [masks.get(id), all.get(id)?.opacity ?? 0]);
     for (let i = 0; i < src.length; i += 4) {
       let a = (src[i + 3] / 255) * layer.opacity;
       if (layer.masks.length) {
@@ -81,6 +67,7 @@ export function rasterPreview(layers, all, tex, width, height, rect) {
         for (const id of layer.masks) mask = Math.max(mask, (masks.get(id)?.[i + 3] || 0) / 255);
         a *= mask;
       }
+      for (const [pixels, opacity] of erase) a *= 1 - ((pixels?.[i + 3] || 0) / 255) * opacity;
       if (!a) continue;
       const d = output[i + 3] / 255,
         combined = a + d * (1 - a);

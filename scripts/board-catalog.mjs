@@ -52,9 +52,14 @@ const categories = {
 };
 const ornamentLabels = { mao: '帽子', original: '发卡', haru: '发绳' };
 const removedFamilies = new Set(['hiyori', 'miara', 'miku']);
+const removedOptions = new Set(['hair-model-7202', 'accessory-haru']);
 
 export function isRemovedFamily(family) {
   return typeof family === 'string' && removedFamilies.has(family.toLowerCase());
+}
+
+export function isRemovedOption({ id, family }) {
+  return removedOptions.has(id) || isRemovedFamily(family);
 }
 
 export function makeCatalog(nodes, rootId, include) {
@@ -63,6 +68,7 @@ export function makeCatalog(nodes, rootId, include) {
   const options = new Map();
   function add(slotId, source, family, name, root) {
     const key = slotId + '-' + source;
+    if (isRemovedOption({ id: key, family })) return;
     if (!options.has(key)) {
       const option = { id: key, family, name, roots: [] };
       byId.get(slotId).options.push(option);

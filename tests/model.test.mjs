@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { nextOption, slideDirection, withOption, pickLook, clampParameter } from '../src/model.js';
+import { boundsRelativeToAnchors, faceAnchorOf, stageCamera } from '../src/framing.js';
 
 function slot(id, families) {
   return { id, options: families.map((family, i) => ({ id: id + '-' + i, family })) };
@@ -57,4 +58,29 @@ test('slider values obey source limits and neutral defaults', () => {
     [-90, 10.5, 90, NaN].map((x) => clampParameter(param, x)),
     [-30, 10.5, 30, 0],
   );
+});
+
+test('both views keep the neutral face anchor aligned and use a fixed zoom across options', () => {
+  const face = { opacity: 1, masks: [], neutral: [-10, -30, 10, 0] },
+    shadow = { ...face, masks: ['face'], neutral: [-20, -20, 20, 10] };
+  const anchor = faceAnchorOf([face, shadow]),
+    alternate = faceAnchorOf([{ ...face, neutral: [-12, -20, 24, 4] }]);
+  assert.deepEqual(anchor, { x: 0, y: 0 });
+  assert.deepEqual(alternate, { x: 6, y: 4 });
+
+  const bounds = [-40, -60, 55, 180],
+    fullBounds = boundsRelativeToAnchors(bounds, [anchor, alternate]);
+  for (const [view, vertical] of [['portrait', 0.5], ['full', 0.25]]) {
+    const first = stageCamera(view, 4 / 3, anchor, 120, fullBounds),
+      second = stageCamera(view, 4 / 3, alternate, 120, fullBounds);
+    assert.equal(first.h, second.h);
+    for (const [camera, point] of [[first, anchor], [second, alternate]]) {
+      assert.equal(camera.x, point.x - camera.w / 2);
+      assert.equal(camera.y, point.y - camera.h * vertical);
+      if (view === 'full') {
+        assert.ok(camera.x <= bounds[0] && camera.y <= bounds[1]);
+        assert.ok(camera.x + camera.w >= bounds[2] && camera.y + camera.h >= bounds[3]);
+      }
+    }
+  }
 });

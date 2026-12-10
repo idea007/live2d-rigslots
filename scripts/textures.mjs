@@ -9,6 +9,56 @@ export async function saveHashed(dir, name, suffix, bytes) {
   return file;
 }
 
+// Recover the lip ink from a light skin matte so it can blend over another face.
+export function removeSkinMatte(pixels, skin) {
+  const ink = Buffer.alloc(pixels.length);
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (!pixels[i + 3]) continue;
+    const coverage = Math.max(
+      0,
+      (skin[0] - pixels[i]) / skin[0],
+      (skin[1] - pixels[i + 1]) / skin[1],
+      (skin[2] - pixels[i + 2]) / skin[2],
+    );
+    if (!coverage) continue;
+    ink[i + 3] = Math.round(pixels[i + 3] * coverage);
+    for (let ch = 0; ch < 3; ch++) {
+      const color = skin[ch] + (pixels[i + ch] - skin[ch]) / coverage;
+      ink[i + ch] = Math.round(Math.max(0, Math.min(255, color)));
+    }
+  }
+  return ink;
+}
+
+// Match the original face's upper oval, then ease into the existing side contour.
+export function roundFaceTop({ pixels, width, height }) {
+  const result = Buffer.from(pixels),
+    centerX = width / 2,
+    ovalY = height * 0.41,
+    radiusX = width * 0.445,
+    radiusY = height * 0.37,
+    endY = height * 0.52;
+  for (let y = 0; y + 0.5 < endY; y++) {
+    const row = y + 0.5;
+    let span;
+    if (row < ovalY) {
+      const rise = (ovalY - row) / radiusY;
+      span = radiusX * Math.sqrt(Math.max(0, 1 - rise * rise));
+    } else {
+      const t = (row - ovalY) / (endY - ovalY);
+      span = radiusX + (centerX - radiusX) * t * t * (3 - 2 * t);
+    }
+    const left = centerX - span,
+      right = centerX + span;
+    for (let x = 0; x < width; x++) {
+      const coverage = Math.max(0, Math.min(x + 1, right) - Math.max(x, left));
+      const alpha = (y * width + x) * 4 + 3;
+      result[alpha] = Math.round(result[alpha] * coverage);
+    }
+  }
+  return result;
+}
+
 // Each atlas belongs to a selectable option. Two pixels isolate the sampled edges.
 export async function createAtlases(sharp, sources, out) {
   const limit = 2048,

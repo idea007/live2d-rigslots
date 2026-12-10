@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { isRemovedFamily } from './board-catalog.mjs';
+import { isRemovedOption } from './board-catalog.mjs';
 
 export async function packFiles(dir) {
   const manifest = JSON.parse(await readFile(path.join(dir, 'manifest.json'), 'utf8'));
@@ -17,7 +17,7 @@ export async function packFiles(dir) {
   const chunks = new Set();
   for (const slot of manifest.slots)
     for (const option of slot.options) {
-      if (isRemovedFamily(option.family)) throw new Error('此模型包包含已移除的角色部件，请重新导入画板。');
+      if (isRemovedOption(option)) throw new Error('此模型包包含已移除的角色部件，请重新导入画板。');
       add(option.chunk, 'part', 'json');
       chunks.add(option.chunk);
       if (option.thumb) add(option.thumb, 'swatch', 'webp');

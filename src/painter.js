@@ -9,6 +9,7 @@ const vertex =
   'attribute vec2 aPosition; attribute vec2 aUV; uniform vec4 uView; varying vec2 vUV; void main(){vec2 p=(aPosition-uView.xy)*uView.zw;gl_Position=vec4(p.x-1.0,1.0-p.y,0.0,1.0);vUV=aUV;}';
 const fragment =
   'precision mediump float; varying vec2 vUV; uniform sampler2D uImage; uniform sampler2D uMask; uniform vec2 uSize; uniform float uOpacity; uniform bool uClipped; void main(){vec4 c=texture2D(uImage,vUV)*uOpacity;if(uClipped)c*=texture2D(uMask,gl_FragCoord.xy/uSize).a;gl_FragColor=c;}';
+const maskKey = (masks, eraseMasks) => (masks.length || eraseMasks.length ? JSON.stringify([masks, eraseMasks]) : '');
 
 class GLPainter {
   constructor(gl) {
@@ -126,7 +127,7 @@ class GLPainter {
     let lastMask = '',
       lastMaskOffset = 0,
       viewOffset;
-    const render = (id, clip = false, maskPass = false) => {
+    const render = (id, mode) => {
       const r = scene.records.get(id),
         m = this.meshes.get(id);
       if (!r || !m) return;
@@ -143,12 +144,14 @@ class GLPainter {
       g.activeTexture(g.TEXTURE0);
       g.bindTexture(g.TEXTURE_2D, this.textureCache.get(r.atlas));
       g.activeTexture(g.TEXTURE1);
+      const clip = mode === 'clipped',
+        erase = mode === 'erase',
+        multiply = (mode === 'draw' || clip) && r.blend === 'multiply';
       g.bindTexture(g.TEXTURE_2D, clip ? this.mask : this.white);
-      const multiply = !maskPass && r.blend === 'multiply';
       g.blendFuncSeparate(
-        multiply ? g.DST_COLOR : g.ONE,
+        erase ? g.ZERO : multiply ? g.DST_COLOR : g.ONE,
         g.ONE_MINUS_SRC_ALPHA,
-        g.ONE,
+        erase ? g.ZERO : g.ONE,
         g.ONE_MINUS_SRC_ALPHA,
       );
       g.uniform1i(this.clipped, clip ? 1 : 0);
@@ -156,9 +159,9 @@ class GLPainter {
       g.drawElements(g.TRIANGLES, r.tris.length, g.UNSIGNED_SHORT, 0);
     };
     for (const { id, slot } of scene.draw) {
-      const offset = slot === drag.slot ? drag.x : 0,
-        masks = scene.records.get(id).masks,
-        key = masks.join('|');
+      const { masks, eraseMasks = [] } = scene.records.get(id),
+        offset = slot === drag.slot ? drag.x : 0,
+        key = maskKey(masks, eraseMasks);
       if (offset !== viewOffset) {
         g.uniform4f(this.view, camera.x - offset, camera.y, 2 / camera.w, 2 / camera.h);
         viewOffset = offset;
@@ -168,13 +171,15 @@ class GLPainter {
         g.activeTexture(g.TEXTURE1);
         g.bindTexture(g.TEXTURE_2D, this.white);
         g.bindFramebuffer(g.FRAMEBUFFER, this.fbo);
+        g.clearColor(0, 0, 0, masks.length ? 0 : 1);
         g.clear(g.COLOR_BUFFER_BIT);
-        for (const mid of masks) render(mid, false, true);
+        for (const mid of masks) render(mid, 'mask');
+        for (const mid of eraseMasks) render(mid, 'erase');
         g.bindFramebuffer(g.FRAMEBUFFER, null);
         lastMask = key;
         lastMaskOffset = offset;
       }
-      render(id, !!key);
+      render(id, key ? 'clipped' : 'draw');
     }
   }
 }
@@ -227,11 +232,14 @@ class SoftwarePainter {
       }
     }
     g.clearRect(0, 0, w, h);
+    let lastMask = '',
+      lastMaskOffset = 0;
     for (const { id, slot } of scene.draw) {
-      const r = scene.records.get(id),
-        offset = slot === drag.slot ? drag.x : 0;
-      g.globalCompositeOperation = r.blend === 'multiply' ? 'multiply' : 'source-over';
-      if (!r.masks.length) {
+      const { blend, masks, eraseMasks = [] } = scene.records.get(id),
+        offset = slot === drag.slot ? drag.x : 0,
+        key = maskKey(masks, eraseMasks);
+      g.globalCompositeOperation = blend === 'multiply' ? 'multiply' : 'source-over';
+      if (!key) {
         paint(g, id, offset);
         continue;
       }
@@ -246,9 +254,18 @@ class SoftwarePainter {
       const dst = this.layer.getContext('2d'),
         mask = this.mask.getContext('2d');
       dst.clearRect(0, 0, w, h);
-      mask.clearRect(0, 0, w, h);
       paint(dst, id, offset);
-      for (const m of r.masks) paint(mask, m, offset);
+      if (key !== lastMask || offset !== lastMaskOffset) {
+        mask.clearRect(0, 0, w, h);
+        if (masks.length) {
+          for (const m of masks) paint(mask, m, offset);
+        } else mask.fillRect(0, 0, w, h);
+        mask.globalCompositeOperation = 'destination-out';
+        for (const m of eraseMasks) paint(mask, m, offset);
+        mask.globalCompositeOperation = 'source-over';
+        lastMask = key;
+        lastMaskOffset = offset;
+      }
       dst.globalCompositeOperation = 'destination-in';
       dst.drawImage(this.mask, 0, 0);
       dst.globalCompositeOperation = 'source-over';

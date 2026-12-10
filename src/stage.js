@@ -1,4 +1,5 @@
 import { createPainter } from './painter.js';
+import { boundsOf, boundsRelativeToAnchors, faceAnchorOf, stageCamera } from './framing.js';
 
 function bounds(points) {
   let l = Infinity,
@@ -89,14 +90,32 @@ export class Stage {
     this.painter.install(scene);
     this.scene = scene;
     this.geometry.clear();
-    const neutral = scene.draw.map((d) => bounds(scene.records.get(d.id).neutral));
-    this.full = [
-      Math.min(...neutral.map((b) => b[0])),
-      Math.min(...neutral.map((b) => b[1])),
-      Math.max(...neutral.map((b) => b[2])),
-      Math.max(...neutral.map((b) => b[3])),
-    ];
+    const { focus } = this.library.manifest;
+    const face = scene.draw.filter(({ slot }) => slot === 'face').map(({ id }) => scene.records.get(id));
+    this.faceAnchor = faceAnchorOf(face) ?? { x: focus.x, y: focus.y + focus.height / 2 };
+    this.fullBounds = focus.fullBounds ?? this.legacyFullBounds(scene);
     this.render();
+  }
+  legacyFullBounds(scene) {
+    const frame = scene.graph[this.library.core.frame];
+    if (!this.boardBounds && frame?.width > 0 && frame.height > 0 && !frame.rotation) {
+      this.boardBounds = boundsRelativeToAnchors(
+        [frame.x, frame.y, frame.x + frame.width, frame.y + frame.height],
+        [this.faceAnchor],
+      );
+    }
+    const [left, top, right, bottom] = boundsRelativeToAnchors(
+      boundsOf(scene.draw.map(({ id }) => scene.records.get(id))),
+      [this.faceAnchor],
+    );
+    if (!this.boardBounds) return [left, top, right, bottom];
+    const [boardLeft, boardTop, boardRight, boardBottom] = this.boardBounds;
+    return [
+      Math.min(boardLeft, left),
+      Math.min(boardTop, top),
+      Math.max(boardRight, right),
+      Math.max(boardBottom, bottom),
+    ];
   }
   schedule() {
     if (!this.frame)
@@ -115,19 +134,7 @@ export class Stage {
       h = Math.round(rect.height * ratio);
     if (c.width !== w) c.width = w;
     if (c.height !== h) c.height = h;
-    const aspect = w / h,
-      focus = this.library.manifest.focus;
-    let height = focus.height,
-      top = focus.y,
-      center = focus.x;
-    if (this.view === 'full') {
-      const [l, t, r, b] = this.full;
-      height = Math.max(b - t, (r - l) / aspect) * 1.1;
-      center = (l + r) / 2;
-      top = (t + b - height) / 2;
-    }
-    const width = height * aspect;
-    this.camera = { x: center - width / 2, y: top, w: width, h: height };
+    this.camera = stageCamera(this.view, w / h, this.faceAnchor, this.library.manifest.focus.height, this.fullBounds);
     let evalPose;
     for (const [id, r] of this.scene.records) {
       const key = r.params.map((p) => this.values[p]).join('|');
@@ -141,11 +148,11 @@ export class Stage {
           this.library.core.frame,
           this.values,
         );
-        xy = evalPose(id);
+        xy = evalPose(r.nodeId ?? id);
       }
       this.geometry.set(id, { xy, key, box: bounds(xy) });
     }
-    const drag = { slot: this.drag.slot, x: (this.drag.x * width) / rect.width };
+    const drag = { slot: this.drag.slot, x: (this.drag.x * this.camera.w) / rect.width };
     this.painter.draw(this.scene, this.geometry, this.camera, w, h, drag);
     this.onRender?.();
   }
@@ -190,8 +197,11 @@ export class Stage {
     };
     for (let i = this.scene.draw.length - 1; i >= 0; i--) {
       const { id, slot } = this.scene.draw[i],
-        r = this.scene.records.get(id);
-      if (alpha(id) > 0.16 && (!r.masks.length || r.masks.some((m) => alpha(m) > 0.12))) return slot;
+        r = this.scene.records.get(id),
+        visible = alpha(id);
+      if (visible <= 0.16 || (r.masks.length && !r.masks.some((m) => alpha(m) > 0.12))) continue;
+      const uncovered = (r.eraseMasks || []).reduce((coverage, mask) => coverage * (1 - alpha(mask)), 1);
+      if (visible * uncovered > 0.16) return slot;
     }
     return null;
   }

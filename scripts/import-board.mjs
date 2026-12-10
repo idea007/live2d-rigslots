@@ -4,8 +4,22 @@ import { mkdir, mkdtemp, readFile, rename, rm, stat, writeFile } from 'node:fs/p
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { makeCatalog } from './board-catalog.mjs';
-import { createAtlases, decodeTexture, digest, saveHashed } from './textures.mjs';
-import { boundsOf, rasterPreview, thumbnailRect } from './preview.mjs';
+import { createAtlases, decodeTexture, digest, removeSkinMatte, roundFaceTop, saveHashed } from './textures.mjs';
+import { rasterPreview, thumbnailRect } from './preview.mjs';
+import { boundsOf, boundsRelativeToAnchors, faceAnchorOf, stageCamera } from '../src/framing.js';
+
+const eyelidCovers = {
+  haru: new Set(['EYE_001_01', 'EYE_001_02', 'EYE_001_13', 'EYE_001_14']),
+  hibiki: new Set(['EYE_06', 'EYE_07', 'EYE_13', 'EYE_14']),
+};
+const haruCreaseShadows = new Set(['EYE_001_10', 'EYE_001_22']);
+const mouthMattes = {
+  'model-7601': { color: [255, 238, 225], covers: ['上唇', '下唇'], tint: '下唇_颜色' },
+  original: { color: [255, 238, 225], covers: ['上唇', '下唇'] },
+  haru: { color: [252, 242, 233], covers: ['MOUTH_001_02', 'MOUTH_001_03'] },
+  hibiki: { color: [255, 236, 215], covers: ['MOUTH_01', 'MOUTH_02'] },
+  mao: { color: [255, 238, 226], covers: ['上唇', '下唇'], tint: '唇色' },
+};
 
 const { values: args } = parseArgs({
   options: {
@@ -221,16 +235,64 @@ async function compile(out) {
     return data;
   }
   const collected = new Map();
+  const textureVariants = new Map();
+  const artworkName = (id) => doc.nodes[id].name.split(/\s+·\s+/u).at(-1);
   for (const slot of slots)
     for (const opt of slot.options) {
       const draws = new Set();
       opt.roots.forEach((id) => selected(id, true, draws));
       if (opt.roots.length && !draws.size) throw new Error('候选项没有可绘制网格 ' + opt.id);
+      if (opt.id === 'face-haru') {
+        const id = [...draws].find((id) => artworkName(id) === 'FACE_001_00');
+        if (id) {
+          const layer = record(id),
+            rounded = layer.asset + ':round-top';
+          textureVariants.set(rounded, { asset: layer.asset, process: roundFaceTop });
+          layer.asset = rounded;
+        }
+      }
+      const lids = slot.id === 'eyes' && eyelidCovers[opt.family],
+        mouth = slot.id === 'mouth' && mouthMattes[opt.family];
+      if (lids || mouth) {
+        const covers = [];
+        for (const id of draws) {
+          const name = artworkName(id);
+          if (lids && lids.has(name)) {
+            draws.delete(id);
+            covers.push(record(id));
+          }
+          const lip = mouth && mouth.covers.includes(name);
+          if (lip || (mouth && name === mouth.tint)) {
+            const layer = record(id);
+            // The opaque source is still the occlusion mask. The visible pass shares its mesh.
+            if (lip) {
+              const mask = { ...layer, id: id + ':skin-cover', nodeId: id };
+              prepared.set(mask.id, mask);
+              covers.push(mask);
+            }
+            const ink = layer.asset + ':ink:' + mouth.color.join(',');
+            textureVariants.set(ink, {
+              asset: layer.asset,
+              process: ({ pixels }) => removeSkinMatte(pixels, mouth.color),
+            });
+            layer.asset = ink;
+          }
+        }
+        for (const id of draws) {
+          const layer = record(id);
+          const above = covers.filter((mask) => mask.z > layer.z).map((mask) => mask.id);
+          if (above.length) layer.eraseMasks = above;
+          if (lids && opt.family === 'haru' && haruCreaseShadows.has(artworkName(id))) layer.opacity *= 0.25;
+        }
+      }
       const all = new Set(draws);
-      for (const id of all) for (const mask of record(id).masks) all.add(mask);
+      for (const id of all) {
+        const { masks, eraseMasks = [] } = record(id);
+        for (const mask of [...masks, ...eraseMasks]) all.add(mask);
+      }
       const nodeIds = new Set();
       for (const id of all)
-        for (const n of ancestry(id)) {
+        for (const n of ancestry(record(id).nodeId ?? id)) {
           nodeIds.add(n.id);
           slim(n);
         }
@@ -255,12 +317,19 @@ async function compile(out) {
   const decoded = new Map();
   async function load(id) {
     if (decoded.has(id)) return decoded.get(id);
-    const ref = sourceAssets.get(id);
-    if (!ref) throw new Error('备份缺少部件贴图');
-    const buf = await readEntry('assets/' + ref.i);
-    if (buf.length !== ref.meta.byteSize || digest(buf) !== ref.meta.contentHash)
-      throw new Error('素材校验失败');
-    const tex = await decodeTexture(sharp, buf, id);
+    let tex;
+    const variant = textureVariants.get(id);
+    if (variant) {
+      const original = await load(variant.asset);
+      tex = { ...original, id, pixels: variant.process(original) };
+    } else {
+      const ref = sourceAssets.get(id);
+      if (!ref) throw new Error('备份缺少部件贴图');
+      const buf = await readEntry('assets/' + ref.i);
+      if (buf.length !== ref.meta.byteSize || digest(buf) !== ref.meta.contentHash)
+        throw new Error('素材校验失败');
+      tex = await decodeTexture(sharp, buf, id);
+    }
     // Keep memory bounded also when processing a board with many costume sets.
     if (decoded.size > 50) decoded.delete(decoded.keys().next().value);
     decoded.set(id, tex);
@@ -276,6 +345,7 @@ async function compile(out) {
     const option =
       slot.options.find((o) => o.id === slot.id + '-' + defaultFamily) ||
       slot.options.find((o) => o.family === defaultFamily) ||
+      slot.options.find((o) => o.id === 'accessory-none') ||
       slot.options[0];
     initial[slot.id] = option.id;
   }
@@ -301,7 +371,8 @@ async function compile(out) {
       });
       const chunk = { nodes: entries([...nodeIds].filter((k) => !shared.has(k))), draws, records };
       opt.chunk = await saveHashed(out, 'part', 'json', json(chunk));
-      opt.params = [...new Set(draws.flatMap((id) => record(id).params))];
+      const animated = new Set(draws.flatMap((id) => [id, ...(record(id).eraseMasks || [])]));
+      opt.params = [...new Set([...animated].flatMap((id) => record(id).params))];
       if (draws.length) {
         const list = draws.map(record),
           width = 200,
@@ -317,11 +388,19 @@ async function compile(out) {
     .flatMap((id) => collected.get(id).draws)
     .sort((a, b) => order.get(a) - order.get(b));
   const face = collected.get(initial.face).draws.map(record),
-    [left, top, right, bottom] = boundsOf(face);
-  const focus = { x: (left + right) / 2, y: top - (bottom - top) * 0.48, height: (bottom - top) * 2.55 };
-  const width = 840,
-    height = 720,
-    half = (focus.height * width) / height / 2;
+    [left, top, right, bottom] = boundsOf(face),
+    anchor = faceAnchorOf(face) ?? { x: (left + right) / 2, y: bottom };
+  const otherFaceAnchors = slots.find(({ id }) => id === 'face').options
+    .filter(({ id }) => id !== initial.face)
+    .map(({ id }) => faceAnchorOf(collected.get(id).draws.map(record)))
+    .filter(Boolean);
+  const allDraws = [...new Set(allOptions.flatMap(({ id }) => collected.get(id).draws))].map(record);
+  const fullBounds = boundsRelativeToAnchors(boundsOf(allDraws), [anchor, ...otherFaceAnchors]);
+  const portraitHeight = Math.max((bottom - top) * 2.55, -fullBounds[1] * 2 * 1.05);
+  const width = 960,
+    height = 720;
+  const camera = stageCamera('portrait', width / height, anchor, portraitHeight, fullBounds);
+  const focus = { x: anchor.x, y: camera.y, height: camera.h, fullBounds };
   const allDefault = Object.values(initial).flatMap((id) => collected.get(id).all);
   const poster = rasterPreview(
     defaultDraws.map(record),
@@ -329,7 +408,7 @@ async function compile(out) {
     await textureMap(allDefault),
     width,
     height,
-    [focus.x - half, focus.y, focus.x + half, focus.y + focus.height],
+    [camera.x, camera.y, camera.x + camera.w, camera.y + camera.h],
   );
   const posterBytes = await sharp(poster, { raw: { width, height, channels: 4 } })
     .webp({ quality: 94 })
@@ -357,7 +436,7 @@ async function compile(out) {
       ' 个部位，' +
       allOptions.length +
       ' 个选项，' +
-      prepared.size +
+      new Set([...prepared.values()].map((r) => r.nodeId ?? r.id)).size +
       ' 个网格，' +
       manifest.parameters.length +
       ' 个参数。',

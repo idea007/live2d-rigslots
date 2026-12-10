@@ -8,6 +8,8 @@ const paths = {
   sliders:
     '<path d="M3 6h9m4 0h5M3 12h3m5 0h10M3 18h11m5 0h2"/><circle cx="14" cy="6" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="16.5" cy="18" r="2"/>',
   reset: '<path d="M4 10a8.2 8.2 0 1 1 1.4 7M4 4v6h6"/>',
+  breath: '<path d="M3 8h11a2.5 2.5 0 1 0-2.3-3.4M3 12h16a2 2 0 1 0-1.9-2.6M3 16h10a2.5 2.5 0 1 1-2.3 3.4"/>',
+  motion: '<path d="M3 6h3c4 0 6 12 10 12h5m-3-3 3 3-3 3M3 18h3c4 0 6-12 10-12h5m-3-3 3 3-3 3"/>',
   user: '<circle cx="12" cy="8.5" r="3.3"/><path d="M5 20v-1.7a7 7 0 0 1 14 0V20"/>',
   portrait:
     '<path d="M5 9V5h4m6 0h4v4M5 15v4h4m6 0h4v-4"/><circle cx="12" cy="10" r="2"/><path d="M8.6 16c.4-2 2-3 3.4-3s3 .9 3.4 3"/>',
