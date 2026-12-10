@@ -203,6 +203,7 @@ async function apply(selection, slot, initial = false) {
   ++idleTicket;
   desired = { ...selection };
   status('switching');
+  message.hidden = true;
   try {
     const scene = await library.prepare(selection);
     if (version !== generation) return;
@@ -211,7 +212,6 @@ async function apply(selection, slot, initial = false) {
     desired = { ...current };
     selected = slot;
     library.trim(scene.textures);
-    message.hidden = true;
     $('poster').hidden = true;
     paintLibrary();
     const active = new Set(Object.values(current).flatMap((id) => library.options.get(id).params));

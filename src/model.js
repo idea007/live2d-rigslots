@@ -1,8 +1,27 @@
 export const rigBase = new URL('../rig/', import.meta.url);
-export async function readJSON(name) {
-  const response = await fetch(new URL(name, rigBase));
-  if (!response.ok) throw new Error('模型文件载入失败（' + response.status + '）');
-  return response.json();
+
+async function loadRigFile(name, load) {
+  const url = new URL(name, rigBase);
+  try {
+    return await load(url);
+  } catch {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    // A fresh URL also bypasses any cached failed response.
+    url.searchParams.set('retry', String(Date.now()));
+  }
+  try {
+    return await load(url);
+  } catch (cause) {
+    throw new Error('模型文件载入失败：' + name, { cause });
+  }
+}
+
+export function readJSON(name) {
+  return loadRigFile(name, async (url) => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    return response.json();
+  });
 }
 export function nextOption(slot, current, direction) {
   const index = slot.options.findIndex((o) => o.id === current),
@@ -78,10 +97,13 @@ function memo(cache, key, load) {
   return cache.get(key);
 }
 async function readTexture(file) {
-  const image = new Image();
-  image.decoding = 'async';
-  image.src = new URL(file, rigBase).href;
-  await image.decode();
+  const image = await loadRigFile(file, async (url) => {
+    const source = new Image();
+    source.decoding = 'async';
+    source.src = url.href;
+    await source.decode();
+    return source;
+  });
   const scale = Math.min(1, 512 / Math.max(image.width, image.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(image.width * scale));

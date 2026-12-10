@@ -246,13 +246,18 @@ async function exerciseLoadRecovery(page) {
   const first = options[0],
     slow = options[Math.floor(options.length / 2)],
     last = options.at(-1);
-  await page.route('**/rig/' + first.chunk, (route) => route.abort(), { times: 1 });
+  const firstPath = new URL('rig/' + first.chunk, url).pathname;
+  const isFirstChunk = (target) => target.pathname === firstPath;
+  const retry = page.locator('#stage-message').getByRole('button', { name: '重试' });
+  await page.route(isFirstChunk, (route) => route.abort(), { times: 2 });
   await select(first);
-  await page.locator('#stage-message').getByRole('button', { name: '重试' }).waitFor();
+  await retry.waitFor();
   assert.equal(await summary.getAttribute('aria-label'), original, 'failed option must keep its previous look');
-  await page.getByRole('button', { name: '重试' }).click();
+  await page.route(isFirstChunk, (route) => route.abort(), { times: 1 });
+  await retry.click();
   await ready(page);
   assert.equal(await summary.getAttribute('aria-label'), '鼻子，当前 ' + first.name);
+  assert.equal(await retry.isVisible(), false);
 
   const release = Promise.withResolvers();
   const pattern = '**/rig/' + slow.chunk;
